@@ -110,23 +110,17 @@ final class PRPipelineMonitorTests: XCTestCase {
                       failedJobs: failed)
     }
 
-    func testTheDetailNamesTheRunAndItsAge() {
+    func testTheTagSaysHowLongAgo() {
         let now = Date(timeIntervalSince1970: 1_000_000 + 180)
-        XCTAssertEqual(PRPipelineRunLine.detail(run(), now: now), "#412 · 3m ago")
+        XCTAssertEqual(PRRunTag.meta(run(), now: now), "3m ago")
     }
 
     /// The attempt only when it's a re-run: "attempt 1" is every run.
     func testARerunShowsItsAttempt() {
         let now = Date(timeIntervalSince1970: 1_000_000 + 30)
-        XCTAssertEqual(PRPipelineRunLine.detail(run(attempt: 2), now: now), "#412 ↻2 · just now")
-        XCTAssertFalse(PRPipelineRunLine.detail(run(attempt: 1), now: now).contains("↻"))
-    }
-
-    func testTheFailedJobsLineNamesAFewThenCounts() {
-        XCTAssertEqual(PRPipelineRunLine.failedLine(run(failed: ["lint", "test"])),
-                       "failed: lint, test")
-        XCTAssertEqual(PRPipelineRunLine.failedLine(run(failed: ["a", "b", "c", "d", "e"])),
-                       "failed: a, b, c +2")
+        XCTAssertEqual(PRRunTag.meta(run(attempt: 2), now: now), "↻2 · just now")
+        XCTAssertFalse(PRRunTag.meta(run(attempt: 1), now: now).contains("↻"))
+        XCTAssertEqual(PRRunTag.meta(run(at: nil), now: now), "")
     }
 
     // MARK: - The menu bar
@@ -344,22 +338,6 @@ final class ActiveJobSelectionTests: XCTestCase {
         XCTAssertEqual(PRPipelineMonitor.failedGitLabJobNames(jobs), ["lint"])
     }
 
-    // MARK: - The row
-
-    func testTheTooltipSaysWhichStateAndSinceWhen() {
-        let started = Date(timeIntervalSince1970: 1_000_000)
-        let now = Date(timeIntervalSince1970: 1_000_000 + 300)
-        let running = PRPipelineRun.ActiveJob(name: "test (macos)", state: .running, since: started)
-        XCTAssertEqual(PRPipelineRunLine.jobHelp(running, now: now),
-                       "running: test (macos) — started 5m ago")
-
-        let queued = PRPipelineRun.ActiveJob(name: "deploy", state: .queued, since: started)
-        XCTAssertEqual(PRPipelineRunLine.jobHelp(queued, now: now),
-                       "queued: deploy — queued 5m ago")
-
-        let unstamped = PRPipelineRun.ActiveJob(name: "deploy", state: .queued, since: nil)
-        XCTAssertEqual(PRPipelineRunLine.jobHelp(unstamped, now: now), "queued: deploy")
-    }
 }
 
 /// The compact PR line in simple mode: one line per PR, showing the one

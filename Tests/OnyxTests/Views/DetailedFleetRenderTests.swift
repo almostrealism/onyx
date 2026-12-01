@@ -45,18 +45,20 @@ final class DetailedFleetRenderTests: XCTestCase {
         let monitor = MonitorManager(appState: state)
         let view = FleetStackedCharts(appState: state, monitor: monitor,
                                       accentColor: Color(red: 0.4, green: 0.8, blue: 1),
-                                      availableHeight: MonitorView.detailedFleetHeight,
+                                      availableHeight: MonitorView.detailedFleetRowHeight * 3,
                                       minChartHeight: 14,
                                       maxRows: MonitorChartLayout.fleetMaxRows,
-                                      clipsToHeight: false, columnSpacing: 14)
+                                      clipsToHeight: false, columnSpacing: 14,
+                                      heightPerRow: MonitorView.detailedFleetRowHeight)
             .padding(16)
             .frame(width: 500)
             .background(Color.black)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         let image = try XCTUnwrap(renderer.nsImage)
-        // Three rows of hosts fit the budget, give or take the floor.
-        XCTAssertLessThan(image.size.height, MonitorView.detailedFleetHeight + 32 + 40)
+        // Three rows of hosts fit three rows' budget, give or take the floor.
+        XCTAssertLessThan(image.size.height, MonitorView.detailedFleetRowHeight * 3 + 32 + 40)
+        XCTAssertGreaterThan(image.size.height, MonitorView.detailedFleetRowHeight * 3 * 0.85)
         if let dir = ProcessInfo.processInfo.environment["ONYX_FLEET_RENDER_DIR"],
            let tiff = image.tiffRepresentation,
            let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {

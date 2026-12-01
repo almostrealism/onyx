@@ -47,6 +47,11 @@ struct FleetStackedCharts: View {
     var clipsToHeight = true
     /// Between side-by-side columns: the detailed overlay's is narrow.
     var columnSpacing: CGFloat = 20
+    /// Height per row of host stacks, instead of `availableHeight`: the
+    /// detailed overlay's column scrolls, so it takes what its rows need —
+    /// three rows of six hosts get three rows' worth, two rows of four
+    /// get two.
+    var heightPerRow: CGFloat? = nil
     @Environment(\.monitorFontScale) private var fontScale
 
     var body: some View {
@@ -73,8 +78,9 @@ struct FleetStackedCharts: View {
                                                     maxRows: maxRows ?? series.count)
             let rowSpacing: CGFloat = 10
             let innerSpacing: CGFloat = 3
+            let budget = heightPerRow.map { $0 * CGFloat(grid.rows) } ?? availableHeight
             let chartHeight = MonitorChartLayout.fleetChartHeight(
-                available: availableHeight, rows: grid.rows, chartsPerHost: perHost,
+                available: budget, rows: grid.rows, chartsPerHost: perHost,
                 gpuCharts: showGPU ? 1 : 0, rowSpacing: rowSpacing, innerSpacing: innerSpacing,
                 fontScale: fontScale, minChartHeight: minChartHeight)
 
@@ -108,7 +114,7 @@ struct FleetStackedCharts: View {
             // cut it off here rather than drawing over what's below. Only
             // where the budget is the screen — the detailed column
             // scrolls, so there an overrun just scrolls.
-            .frame(height: clipsToHeight ? availableHeight : nil, alignment: .top)
+            .frame(height: clipsToHeight ? budget : nil, alignment: .top)
             .clipped()
         }
     }

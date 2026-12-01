@@ -352,11 +352,12 @@ struct MonitorView: View {
                                 if appState.fleetMode == .topHosts {
                                     FleetStackedCharts(appState: appState, monitor: monitor,
                                                        accentColor: appState.accentColor,
-                                                       availableHeight: Self.detailedFleetHeight,
+                                                       availableHeight: Self.detailedFleetRowHeight * 3,
                                                        minChartHeight: 14,
                                                        maxRows: MonitorChartLayout.fleetMaxRows,
                                                        clipsToHeight: false,
-                                                       columnSpacing: 14)
+                                                       columnSpacing: 14,
+                                                       heightPerRow: Self.detailedFleetRowHeight)
                                 } else if appState.fleetMode == .fleetMax {
                                     FleetMergedCharts(appState: appState, monitor: monitor,
                                                       accentColor: appState.accentColor,
@@ -852,9 +853,10 @@ struct WatchStatusLine: View {
 }
 
 extension MonitorView {
-    /// The detailed overlay's budget for the per-host fleet charts. Three
-    /// rows of host stacks share it (`MonitorChartLayout.fleetMaxRows`),
-    /// so a chart gets a readable height without the containers and
-    /// connections below being pushed off the first screen.
-    static let detailedFleetHeight: CGFloat = 360
+    /// The detailed overlay's height per row of host stacks in the fleet
+    /// charts — 30% more than the first 3×2 grid's 120, which read as
+    /// squashed. It scales with the rows in use: six hosts (three rows)
+    /// take 468pt, four (two rows) 312. The section's height changes with
+    /// the fleet mode; that's fine, the column scrolls.
+    static let detailedFleetRowHeight: CGFloat = 156
 }

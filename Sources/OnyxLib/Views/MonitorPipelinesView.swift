@@ -87,7 +87,7 @@ struct ProviderBadge: View {
     }
 }
 
-private struct PullRequestRow: View {
+struct PullRequestRow: View {
     let pr: PullRequest
     /// The latest CI on the PR's branch, fetched with no tracking needed.
     let runs: [PRPipelineRun]
@@ -101,8 +101,20 @@ private struct PullRequestRow: View {
         // coin toss, and each line opens a different page.
         VStack(alignment: .leading, spacing: 0) {
             prButton
-            ForEach(runs) { run in
-                PRPipelineRunLine(run: run, accentColor: accentColor)
+            // Line 3: the labels, then each workflow — a workflow is a
+            // label of a kind, with no box, always last, and never
+            // dropped. Each wraps as a unit, so a workflow moves to the
+            // next line only when it can't fit beside the labels: most
+            // PRs are three lines, one with many labels four.
+            if !labels.isEmpty || !runs.isEmpty {
+                FlowLayout(spacing: 6, lineSpacing: 3) {
+                    ForEach(labels, id: \.name) { PRLabelChip(label: $0) }
+                    ForEach(runs) { PRRunTag(run: $0) }
+                }
+                .padding(.leading, 22)   // under the title, past its dot
+                .padding(.trailing, 8)
+                .padding(.bottom, 3)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         // The whole of it — title, repo, runs — shows the PR's card on
@@ -142,17 +154,12 @@ private struct PullRequestRow: View {
                             .foregroundColor(.gray.opacity(0.5))
                         }
                     }
-                    if !labels.isEmpty {
-                        FlowLayout(spacing: 4, lineSpacing: 3) {
-                            ForEach(labels, id: \.name) { PRLabelChip(label: $0) }
-                        }
-                        .padding(.top, 2)
-                    }
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .padding(.top, 4)
+            .padding(.bottom, labels.isEmpty && runs.isEmpty ? 4 : 2)
             .frame(maxWidth: .infinity, alignment: .leading)
             .cornerRadius(3)
             .contentShape(Rectangle())   // whole row is the tap target
@@ -166,96 +173,63 @@ private struct PullRequestRow: View {
     }
 }
 
-/// One workflow's latest run on a PR: `● CI #412 ↻2 · 3m ago`, and the
-/// failed jobs by name when it's red — the detail you'd otherwise open
-/// the run to learn. Clicking opens the run.
-struct PRPipelineRunLine: View {
+/// One workflow's latest run on a PR, as the last items on the labels
+/// line: `● CI integration 3m ago`. Like a label without the box. The
+/// job shows while the run is busy; a re-run shows its attempt. The run
+/// number and failed jobs are in the PR's details card. Clicking opens
+/// the run.
+struct PRRunTag: View {
     let run: PRPipelineRun
-    let accentColor: Color
+
+    /// A long workflow or job name gives way before the line does.
+    static let nameCap: CGFloat = 150
+    static let jobCap: CGFloat = 130
 
     var body: some View {
         Button(action: open) {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
-                    PipelineStatusDot(overall: run.overall)
-                    Text(run.name)
+            HStack(spacing: 4) {
+                PipelineStatusDot(overall: run.overall)
+                Text(run.name)
+                    .monitorFont(size: 10)
+                    .foregroundColor(.white.opacity(0.7))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: Self.nameCap, alignment: .leading)
+                    .fixedSize(horizontal: true, vertical: false)
+                if let job = run.activeJob {
+                    // What it's actually on: a unit-test job and a deploy
+                    // look identical from out here otherwise.
+                    Text(job.name)
                         .monitorFont(size: 10)
-                        .foregroundColor(.white.opacity(0.7))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text(Self.detail(run))
-                        .monitorFont(size: 10)
-                        .foregroundColor(.gray.opacity(0.5))
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                    Spacer(minLength: 0)
-                    // What it's actually on. "Running" says nothing —
-                    // a unit-test job and a deploy look identical from
-                    // out here; the job's name is the difference.
-                    if let job = run.activeJob {
-                        HStack(spacing: 3) {
-                            Image(systemName: job.state == .running
-                                  ? "play.fill" : "hourglass")
-                                .font(.system(size: 7))
-                            Text(job.name)
-                                .monitorFont(size: 10)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
                         .foregroundColor(job.state == .running
                                          ? Color.onyxBlue.opacity(0.85)
                                          : Color.onyxAmber.opacity(0.8))
-                        .layoutPriority(2)
-                    }
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: Self.jobCap, alignment: .leading)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                if !run.failedJobs.isEmpty {
-                    Text(Self.failedLine(run))
-                        .monitorFont(size: 9)
-                        .foregroundColor(Color.onyxRed.opacity(0.75))
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 11)
+                let meta = Self.meta(run)
+                if !meta.isEmpty {
+                    Text(meta)
+                        .monitorFont(size: 10)
+                        .foregroundColor(.gray.opacity(0.5))
+                        .lineLimit(1)
+                        .fixedSize()
                 }
             }
-            .padding(.leading, 22)   // under the PR title, past its dot
-            .padding(.trailing, 8)
-            .padding(.vertical, 2)
-            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
-    /// `#412 ↻2 · 3m ago` — the attempt only when it's a re-run.
-    static func detail(_ run: PRPipelineRun, now: Date = Date()) -> String {
+    /// `↻2 · 3m ago` — the attempt only on a re-run ("attempt 1" is every
+    /// run), then how long since it last changed.
+    static func meta(_ run: PRPipelineRun, now: Date = Date()) -> String {
         var parts: [String] = []
-        if let n = run.runNumber { parts.append("#\(n)") }
         if run.isRetry, let attempt = run.attempt { parts.append("↻\(attempt)") }
-        var line = parts.joined(separator: " ")
-        if let at = run.updatedAt {
-            let ago = WatchStatusLine.ago(at, now: now)
-            line += line.isEmpty ? ago : " · \(ago)"
-        }
-        return line
-    }
-
-    /// "running: test (macos) — started 2m ago", for the tooltip. The row
-    /// itself has no room to say which of the two it is in words.
-    static func jobHelp(_ job: PRPipelineRun.ActiveJob, now: Date = Date()) -> String {
-        let verb = job.state == .running ? "running" : "queued"
-        guard let since = job.since else { return "\(verb): \(job.name)" }
-        let stamp = job.state == .running ? "started" : "queued"
-        return "\(verb): \(job.name) — \(stamp) \(WatchStatusLine.ago(since, now: now))"
-    }
-
-    /// `failed: lint, test (macos)` — first few names, then a count.
-    static func failedLine(_ run: PRPipelineRun) -> String {
-        let shown = run.failedJobs.prefix(3)
-        var line = "failed: " + shown.joined(separator: ", ")
-        let more = run.failedJobs.count - shown.count
-        if more > 0 { line += " +\(more)" }
-        return line
+        if let at = run.updatedAt { parts.append(WatchStatusLine.ago(at, now: now)) }
+        return parts.joined(separator: " · ")
     }
 
     private func open() {
