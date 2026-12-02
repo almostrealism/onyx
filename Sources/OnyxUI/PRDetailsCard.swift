@@ -209,6 +209,7 @@ public final class PRHoverCenter: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.hovering == pr.id else { return }
             self.shown = item
+            FeatureTipStore.shared.used("prs.details")
         }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.showDelay, execute: work)

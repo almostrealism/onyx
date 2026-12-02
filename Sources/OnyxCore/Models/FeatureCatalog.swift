@@ -130,6 +130,11 @@ public enum FeatureCatalog {
                 detail: "Choose the labels worth seeing in Settings → Pull Requests — say, the ones your agents leave to say what they think of a PR. The overlay shows them by name in their colors; simple mode, the widget and the iPhone show each as a tiny colored dot.",
                 tip: "Pick the PR labels to show in Settings → Pull Requests", keys: [],
                 place: nil),
+        Feature(id: "prs.details", since: "0.23",
+                title: "PR details on hover",
+                detail: "Rest the pointer on any PR in the monitor or the compact window for its details: the whole title, where the merge stands, unresolved threads, every label, and each workflow's latest run — the job it's on and every failed job.",
+                tip: "Hover over a PR for its details", keys: [],
+                place: nil),
     ]
 
     public static func feature(_ id: String) -> Feature? {

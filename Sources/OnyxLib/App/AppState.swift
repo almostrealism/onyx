@@ -1258,7 +1258,7 @@ public class AppState: ObservableObject {
     /// The features What's New can demonstrate rather than describe.
     public static let demonstrableFeatures: Set<String> = [
         "monitor.calendar", "files.tree", "files.paste", "terminal.ctrl-tab", "panel.divider",
-        "window.compact", "prs.labels",
+        "window.compact", "prs.labels", "prs.details",
     ]
 
     /// "Show me": close What's New and put the feature on screen.
@@ -1284,6 +1284,9 @@ public class AppState: ObservableObject {
         case "prs.labels":
             settingsPane = .pullRequests
             showSettings = true
+        case "prs.details":
+            // The PRs are in the monitor, either layout.
+            showMonitor = true
         default:
             break
         }
