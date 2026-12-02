@@ -24,6 +24,20 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '0.23',
+    date: null,
+    upcoming: true,
+    summary:
+      'More PRs on screen at once: rows that keep to a line or three, and every detail a hover away.',
+    highlights: [
+      'Rest the pointer on any PR in the monitor or the compact window for its details: the whole title, merge state, unresolved threads, labels, and each workflow’s latest run.',
+      'PR titles are one line, and workflows sit on the labels line, so most PRs take three lines.',
+      'A host without tmux says so, and Onyx offers to install it there, with apt, dnf, pacman, Homebrew and others.',
+      'The detailed overlay’s fleet charts are a three-by-two grid, with taller rows.',
+      'In the ⌘J session list, a docker container is one line: click it for logs, ≡ for processes.',
+    ],
+  },
+  {
     version: '0.22',
     date: '2026-11-22',
     summary:
