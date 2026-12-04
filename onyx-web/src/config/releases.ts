@@ -25,8 +25,7 @@ export interface Release {
 export const RELEASES: Release[] = [
   {
     version: '0.23',
-    date: null,
-    upcoming: true,
+    date: '2026-12-03',
     summary:
       'More PRs on screen at once: rows that keep to a line or three, and every detail a hover away.',
     highlights: [
