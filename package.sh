@@ -90,6 +90,13 @@ for bundle in "$BUILD_DIR"/*.bundle; do
     [ -e "$bundle" ] && cp -R "$bundle" "$APP_BUNDLE/Contents/Resources/"
 done
 
+# Sparkle (auto-update, docs/auto-update.md). The binary finds it through
+# the @executable_path/../Frameworks rpath Package.swift links in. ditto,
+# not cp: a framework is symlinks (Versions/Current), and a copy that
+# flattened them would fail its signature check.
+mkdir -p "$APP_BUNDLE/Contents/Frameworks"
+ditto "$BUILD_DIR/Sparkle.framework" "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
+
 # ------------------------------------------------- MCP bridge payload
 #
 # The app installs this bridge onto remote hosts in one click, so the
@@ -202,6 +209,16 @@ PLIST="$APP_BUNDLE/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$PLIST"
 /usr/libexec/PlistBuddy -c "Add :OnyxBuildCommit string $COMMIT" "$PLIST" >/dev/null 2>&1 \
     || /usr/libexec/PlistBuddy -c "Set :OnyxBuildCommit $COMMIT" "$PLIST"
+
+# A release without the update key can't update itself, ever: the key is
+# what every later update is checked against. Say so now, not after it
+# ships. scripts/sparkle-keys.sh writes it, once.
+SU_KEY="$(/usr/libexec/PlistBuddy -c "Print :SUPublicEDKey" "$PLIST" 2>/dev/null || true)"
+if [ -z "$SU_KEY" ]; then
+    echo "  WARNING: no SUPublicEDKey in Sources/OnyxApp/Info.plist. This build"
+    echo "           won't update itself. Run scripts/sparkle-keys.sh once, commit"
+    echo "           the key, and package again."
+fi
 
 # ----------------------------------------------------------------- sign
 if [ "$DO_SIGN" = "1" ]; then
@@ -341,6 +358,21 @@ WPLIST
     else
         echo "  NOTE: no session widget in this build (needs Xcode and a team-signed identity)."
     fi
+
+    # Sparkle, inside-out as its documentation lays out: the XPC
+    # services, the installer tool and the updater app, then the
+    # framework. Sparkle signs them with its own team; notarization wants
+    # ours, with the hardened runtime. The Downloader service keeps its
+    # entitlements (it's sandboxed, and needs network access).
+    SPARKLE="$APP_BUNDLE/Contents/Frameworks/Sparkle.framework/Versions/B"
+    echo "  Signing Sparkle.framework..."
+    for nested in "$SPARKLE/XPCServices/Installer.xpc" "$SPARKLE/Autoupdate" "$SPARKLE/Updater.app"; do
+        codesign --force --options runtime --timestamp --sign "$IDENTITY" "$nested"
+    done
+    codesign --force --options runtime --timestamp --preserve-metadata=entitlements \
+        --sign "$IDENTITY" "$SPARKLE/XPCServices/Downloader.xpc"
+    codesign --force --options runtime --timestamp \
+        --sign "$IDENTITY" "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
 
     codesign --force --options runtime --timestamp \
         --entitlements "$ENTITLEMENTS" \

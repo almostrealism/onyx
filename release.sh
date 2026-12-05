@@ -452,7 +452,66 @@ fi
 echo "  Using $NOTES ($(wc -l < "$NOTES" | tr -d ' ') lines)"
 
 # ---------------------------------------------------------------------
-# 6. Create (or update) the release, then attach the DMG
+# 6. The appcast: what every installed copy checks for updates
+# ---------------------------------------------------------------------
+echo ""
+echo "==> Appcast"
+
+# Installed copies read the LATEST release's appcast.xml (SUFeedURL), so
+# this release carries one naming itself, signed with the update key.
+# The checks here are the ones that would otherwise fail silently on
+# every user's Mac: an image with no key can never be updated again, and
+# a signature from a different key is refused by every copy out there.
+# docs/auto-update.md.
+. scripts/lib/sparkle.sh
+APPCAST=""
+appcast_problem() {
+    echo "  $1"
+    echo "  Without an appcast, installed copies of Onyx won't see $VERSION."
+    confirm "  Publish without one?" || exit 1
+}
+DMG_KEY="$(dmg_plist "$DMG" SUPublicEDKey)"
+DMG_BUILD="$(dmg_plist "$DMG" CFBundleVersion)"
+DMG_MIN_OS="$(dmg_plist "$DMG" LSMinimumSystemVersion)"
+if [ -z "$DMG_KEY" ]; then
+    appcast_problem "The app in $DMG has no SUPublicEDKey (scripts/sparkle-keys.sh, then package again)."
+elif ! sparkle_tools; then
+    appcast_problem "Sparkle's tools aren't in $SPARKLE_BIN (run swift build)."
+else
+    KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
+    if [ -f "$KEYCHAIN" ] && ! security show-keychain-info "$KEYCHAIN" >/dev/null 2>&1; then
+        echo "  Unlocking the login keychain (the update-signing key is there)..."
+        security unlock-keychain "$KEYCHAIN" || true
+    fi
+    OUR_KEY="$(sparkle_keychain_public_key)"
+    if [ -z "$OUR_KEY" ]; then
+        appcast_problem "This account's keychain has no update-signing key ($SPARKLE_KEY_ACCOUNT). Restore it with scripts/sparkle-keys.sh --import FILE."
+    elif [ "$OUR_KEY" != "$DMG_KEY" ]; then
+        echo "  ERROR: the app trusts update key $DMG_KEY,"
+        echo "         but this keychain's key is $OUR_KEY."
+        echo "         Every installed copy would refuse this update. Import the"
+        echo "         right key (scripts/sparkle-keys.sh --import FILE)."
+        exit 1
+    else
+        SIGNATURE="$("$SPARKLE_BIN/sign_update" --account "$SPARKLE_KEY_ACCOUNT" -p "$DMG")"
+        if [ -z "$SIGNATURE" ] || ! "$SPARKLE_BIN/sign_update" --account "$SPARKLE_KEY_ACCOUNT" \
+                --verify "$DMG" "$SIGNATURE" >/dev/null 2>&1; then
+            appcast_problem "sign_update couldn't sign $DMG (is the keychain locked?)."
+        else
+            APPCAST="$(mktemp -d)/appcast.xml"
+            python3 scripts/make-appcast.py \
+                --version "$VERSION" --build "$DMG_BUILD" --min-os "${DMG_MIN_OS:-14.0}" \
+                --url "https://github.com/$REPO/releases/download/$VERSION/Onyx-$VERSION.dmg" \
+                --length "$(stat -f %z "$DMG")" --signature "$SIGNATURE" \
+                --notes "$NOTES" --release-page "https://github.com/$REPO/releases/tag/$VERSION" \
+                > "$APPCAST"
+            echo "  Signed: build $DMG_BUILD, key ${OUR_KEY:0:12}… ✓"
+        fi
+    fi
+fi
+
+# ---------------------------------------------------------------------
+# 7. Create (or update) the release, then attach the DMG
 # ---------------------------------------------------------------------
 echo ""
 echo "==> Publishing"
@@ -461,6 +520,7 @@ echo "  repository : $REPO"
 echo "  tag        : $VERSION ($LOCAL_SHA)"
 echo "  asset      : Onyx-$VERSION.dmg ($SIZE)"
 echo "  bridges    : ${BRIDGES:-none}"
+echo "  appcast    : $([ -n "$APPCAST" ] && echo "appcast.xml (build $DMG_BUILD)" || echo NONE)"
 echo "  notes      : $NOTES"
 echo "  visibility : $([ "$DRAFT" = "1" ] && echo draft || echo PUBLIC)"
 echo ""
@@ -492,6 +552,10 @@ if [ "$GH_OK" = "1" ]; then
     if [ -n "$BRIDGES" ]; then
         echo "  Attaching the Linux bridges..."
         gh release upload "$VERSION" "$BRIDGE_DIR"/OnyxMCP-linux-* --repo "$REPO" --clobber
+    fi
+    if [ -n "$APPCAST" ]; then
+        echo "  Attaching appcast.xml..."
+        gh release upload "$VERSION" "$APPCAST" --repo "$REPO" --clobber
     fi
 else
     # No gh: the same two calls against the REST API.
@@ -534,10 +598,11 @@ for a in assets if isinstance(assets, list) else []:
         [ -f "$BRIDGE" ] || continue
         upload_asset "$BRIDGE" "$(basename "$BRIDGE")"
     done
+    [ -n "$APPCAST" ] && upload_asset "$APPCAST" "appcast.xml"
 fi
 
 # ---------------------------------------------------------------------
-# 7. Prove the link the website uses actually works
+# 8. Prove the link the website uses actually works
 # ---------------------------------------------------------------------
 echo ""
 echo "==> Verifying the download link"
@@ -564,6 +629,18 @@ if [ "$CODE" = "200" ]; then
             "https://github.com/$REPO/releases/download/$VERSION/$NAME" || echo 000)"
         echo "  HTTP $BCODE  $NAME"
     done
+    # And what every installed copy will read next time it checks: the
+    # LATEST release's appcast must be this one.
+    if [ -n "$APPCAST" ]; then
+        FEED="$(curl -sL "https://github.com/$REPO/releases/latest/download/appcast.xml" || true)"
+        case "$FEED" in
+            *"<sparkle:version>$DMG_BUILD</sparkle:version>"*)
+                echo "  Appcast: the latest release offers $VERSION (build $DMG_BUILD) ✓" ;;
+            *)
+                echo "  Appcast: releases/latest/download/appcast.xml does NOT name build $DMG_BUILD."
+                echo "  Installed copies won't be offered $VERSION. Is a newer release marked latest?" ;;
+        esac
+    fi
     rm -rf "$BRIDGE_DIR"
 else
     echo "  HTTP $CODE ✗  that is what a visitor's browser will get."

@@ -28,6 +28,9 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.80.0"),
         .package(url: "https://github.com/apple/swift-nio-ssh.git", from: "0.12.0"),
         .package(url: "https://github.com/apple/swift-crypto.git", "3.0.0" ..< "6.0.0"),
+        // Auto-update for the Mac app (docs/auto-update.md). A binary
+        // framework: package.sh and install.sh embed it in Contents/Frameworks.
+        .package(url: "https://github.com/sparkle-project/Sparkle.git", from: "2.10.1"),
         // NOTE: SwiftLint is intentionally NOT integrated as a SwiftPM plugin.
         // Both realm/SwiftLint and SimplyDanny/SwiftLintPlugins ship build-tool
         // plugins with prebuild capability, and SwiftPM 6.x rejects them with:
@@ -118,6 +121,7 @@ let package = Package(
                 "OnyxVersion",
                 "OnyxAppKitShims",
                 "OnyxWidgetKit",
+                .product(name: "Sparkle", package: "Sparkle", condition: .when(platforms: [.macOS])),
             ],
             path: "Sources/OnyxLib"
         ),
@@ -126,7 +130,13 @@ let package = Package(
             dependencies: ["OnyxLib"],
             path: "Sources/OnyxApp",
             exclude: ["Info.plist"],
-            resources: [.copy("AppIcon.icns")]
+            resources: [.copy("AppIcon.icns")],
+            // Sparkle.framework sits in Contents/Frameworks of the bundle
+            // package.sh and install.sh assemble; `swift run` finds it
+            // beside the binary through SwiftPM's own @loader_path.
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
+            ]
         ),
         // OnyxMCP: cross-platform (macOS + Linux). Depends only on the
         // version constant, which is deliberately dependency-free.

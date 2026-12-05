@@ -48,6 +48,18 @@
             </array>
         </dict>
     </array>
+    <!-- Auto-update (docs/auto-update.md). The feed is the newest GitHub
+         release's appcast.xml, which release.sh signs and attaches; the
+         key is the public half of the update-signing key, written once by
+         scripts/sparkle-keys.sh. An update that doesn't match it is
+         refused. install.sh deletes the feed: a local build never
+         replaces itself with a release. -->
+    <key>SUFeedURL</key>
+    <string>https://github.com/almostrealism/onyx/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string></string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
     <key>NSAppleEventsUsageDescription</key>
     <string>Onyx sends you an iMessage when an agent needs your attention, so the alert reaches your phone and watch.</string>
 </dict>

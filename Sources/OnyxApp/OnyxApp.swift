@@ -56,6 +56,11 @@ struct OnyxApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 900, height: 600)
         .commands {
+            // Sparkle (docs/auto-update.md), where every Mac app keeps it.
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesMenuItem()
+            }
+
             // Help → "Onyx Help" opened macOS's help-book viewer, which
             // said "Help isn't available for Onyx" because there is no
             // help book — the shortcut reference lives in the app, behind

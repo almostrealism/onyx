@@ -39,6 +39,12 @@ mkdir -p "$APP_BUNDLE/Contents/Resources"
 # Copy binary
 cp "$BUILD_DIR/$APP_NAME" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 
+# Sparkle — the binary links it, so it has to be here even though a local
+# build never updates itself (the feed is removed below). ditto keeps the
+# framework's symlinks.
+mkdir -p "$APP_BUNDLE/Contents/Frameworks"
+ditto "$BUILD_DIR/Sparkle.framework" "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
+
 # ---------------------------------------------- MCP bridge payload
 #
 # Best effort, and never fatal. The app installs this bridge onto remote
@@ -113,6 +119,9 @@ git diff --quiet 2>/dev/null || COMMIT="$COMMIT-dirty"
     "$APP_BUNDLE/Contents/Info.plist" >/dev/null 2>&1 \
     || /usr/libexec/PlistBuddy -c "Set :OnyxBuildCommit $COMMIT" \
         "$APP_BUNDLE/Contents/Info.plist" >/dev/null 2>&1 || true
+# No auto-update for a local build: it would replace your build with the
+# latest release, behind your back (docs/auto-update.md).
+/usr/libexec/PlistBuddy -c "Delete :SUFeedURL" "$APP_BUNDLE/Contents/Info.plist" >/dev/null 2>&1 || true
 echo "  Version: $VERSION (build $BUILD_NUMBER, $COMMIT)"
 
 # Copy app icon so Finder shows it

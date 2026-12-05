@@ -18,6 +18,7 @@
 //
 
 import SwiftUI
+import OnyxVersion
 import AppKit
 import OnyxCore
 import OnyxUI
@@ -1204,5 +1205,69 @@ struct SSHClientSettingsSection: View {
                 .foregroundColor(.gray.opacity(0.4))
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// Settings → General → UPDATES: Sparkle's switches, or why this copy
+/// can't update itself (docs/auto-update.md).
+struct UpdatesSettingsSection: View {
+    @ObservedObject private var updater = SoftwareUpdater.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("UPDATES")
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundColor(Color.onyxBlue.opacity(0.7))
+                .tracking(2)
+
+            if let reason = updater.unavailableReason {
+                Text(reason)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.6))
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Toggle(isOn: Binding(
+                    get: { updater.automaticallyChecks },
+                    set: { updater.automaticallyChecks = $0 }
+                )) {
+                    Text("Check for updates automatically")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.8))
+                }
+                .toggleStyle(.switch)
+
+                Toggle(isOn: Binding(
+                    get: { updater.automaticallyDownloads },
+                    set: { updater.automaticallyDownloads = $0 }
+                )) {
+                    Text("Download and install them in the background")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.8))
+                }
+                .toggleStyle(.switch)
+                .disabled(!updater.automaticallyChecks)
+
+                HStack(spacing: 10) {
+                    Button("Check Now") { updater.checkForUpdates() }
+                        .disabled(!updater.canCheckForUpdates)
+                    Text(lastCheckText)
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundColor(.gray.opacity(0.5))
+                }
+                .padding(.top, 2)
+            }
+
+            Text("Onyx \(OnyxVersion.current). Checks once a day against the latest GitHub release; nothing about you or this Mac is sent. Updates are signed, and an update that doesn't match the key in this copy is refused.")
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundColor(.gray.opacity(0.4))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var lastCheckText: String {
+        guard let date = updater.lastCheck else { return "Not checked yet" }
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .full
+        return "Last checked " + f.localizedString(for: date, relativeTo: Date())
     }
 }

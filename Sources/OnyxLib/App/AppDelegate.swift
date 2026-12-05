@@ -46,6 +46,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         // Activate and bring to front
         NSApplication.shared.activate(ignoringOtherApps: true)
 
+        // Auto-update, when this copy is a release that can (docs/auto-update.md).
+        SoftwareUpdater.shared.start()
+
         DispatchQueue.main.async {
             // Load the persisted window title
             let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!

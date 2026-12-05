@@ -192,6 +192,8 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
 
+        UpdatesSettingsSection()
+
         // Debug: focus outline visualization
         VStack(alignment: .leading, spacing: 4) {
             Text("DEBUG")
