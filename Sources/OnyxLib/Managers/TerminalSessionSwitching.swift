@@ -30,7 +30,15 @@ extension OnyxTerminalView {
 
     // MARK: - Session Enumeration
 
-    func enumerateAllSessions(then completion: @escaping () -> Void) {
+    /// List every host's sessions, then call `completion` on main.
+    ///
+    /// `trigger` says who asked. `SessionEnumerationGate` decides per host
+    /// whether this pass really lists it or reuses the last result: every
+    /// window runs this on its own timer and triggers, and nothing else
+    /// bounded the total (issue #1). Each decision is logged in the
+    /// poller category with the trigger, so a loop names its cause.
+    func enumerateAllSessions(trigger: SessionEnumerationGate.Trigger = .user,
+                              then completion: @escaping () -> Void) {
         isEnumerating = true
         DispatchQueue.main.async { self.appState.isEnumeratingSessions = true }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -42,9 +50,32 @@ extension OnyxTerminalView {
             let lock = NSLock()
             var allEnumerated: [(hostID: UUID, sessions: [TmuxSession], probe: ProbeStatus)] = []
 
+            let gate = SessionEnumerationGate.shared
+            let window = self.appState.windowIndex
             for host in hosts {
+                // Paused: enumerateHostSessions answers at once, with no
+                // remote call. Not a pass, so the gate isn't asked.
+                if !host.paused, case .reuse(let sessions, let probe) = gate.begin(hostID: host.id, trigger: trigger) {
+                    OnyxLog.poller.debug("""
+                        sessions \(host.label, privacy: .public): reusing the last pass \
+                        (\(trigger.rawValue, privacy: .public), window \(window, privacy: .public))
+                        """)
+                    lock.lock()
+                    allEnumerated.append((hostID: host.id, sessions: sessions, probe: probe))
+                    lock.unlock()
+                    continue
+                }
+                if !host.paused {
+                    OnyxLog.poller.info("""
+                        sessions \(host.label, privacy: .public): listing \
+                        (\(trigger.rawValue, privacy: .public), window \(window, privacy: .public))
+                        """)
+                }
                 group.enter()
                 self.enumerateHostSessions(host) { sessions, probeResult in
+                    if !host.paused {
+                        gate.finish(hostID: host.id, sessions: sessions, probe: probeResult)
+                    }
                     lock.lock()
                     allEnumerated.append((hostID: host.id, sessions: sessions, probe: probeResult))
                     lock.unlock()
@@ -203,7 +234,7 @@ extension OnyxTerminalView {
         // Paused: no probe, no tmux ls, no docker ps. `.unreachable` leaves
         // the topology store's session entries untouched, so the host's
         // sessions stay listed exactly as they were.
-        if host.paused {
+        if host.paused || appState.hostIsPaused(host.id) {
             completion([], .unreachable)
             return
         }
@@ -296,9 +327,16 @@ extension OnyxTerminalView {
             return
         }
 
-        let output = appState.transport.runCommand(script, on: host, timeout: 15,
-                                                   label: "tmux ls:\(host.label)").stdout
-        let parsed = Self.parseSessionList(output, source: source)
+        let result = appState.transport.runCommand(script, on: host, timeout: 15,
+                                                   label: "tmux ls:\(host.label)")
+        if case .docker(_, let container) = source, TmuxSessions.containerLacksTmux(exitCode: result.exit) {
+            SessionEnumerationGate.shared.recordNoTmux(hostID: host.id, container: container)
+            OnyxLog.poller.info("""
+                sessions \(host.label, privacy: .public): container \(container, privacy: .public) \
+                has no tmux — not asking it again for \(Int(SessionEnumerationGate.noTmuxMemory / 60))m
+                """)
+        }
+        let parsed = Self.parseSessionList(result.stdout, source: source)
         for (session, activity) in parsed {
             guard let activity else { continue }
             TerminalActivityStore.shared.recordExternal(sessionID: session.id, at: activity)
@@ -344,7 +382,13 @@ extension OnyxTerminalView {
             group.enter()
 
             let source = SessionSource.docker(hostID: host.id, containerName: containerName)
-            fetchTmuxSessions(host: host, source: source) { sessions in
+            // A container known to have no tmux has no sessions; its logs
+            // and top entries need no `docker exec` to list.
+            let fetch: (@escaping ([TmuxSession]) -> Void) -> Void =
+                SessionEnumerationGate.shared.containerLacksTmux(hostID: host.id, container: containerName)
+                ? { $0([]) }
+                : { self.fetchTmuxSessions(host: host, source: source, completion: $0) }
+            fetch { sessions in
                 lock.lock()
                 // Always add utility sessions for each container
                 allDockerSessions.append(TmuxSession(
@@ -433,6 +477,7 @@ extension OnyxTerminalView {
             return
         }
 
+        SessionEnumerationGate.shared.invalidate(hostID: session.source.hostID)
         // Register in topology store immediately so it survives re-enumeration
         NetworkTopologyStore.shared.mergeEnumeration(
             hostID: session.source.hostID,

@@ -38,6 +38,11 @@ public extension Notification.Name {
     /// while the UI claims the panel is focused.
     static let resignTerminalFocus = Notification.Name("resignTerminalFocus")
     static let refreshPoolStatus = Notification.Name("refreshPoolStatus")
+    /// A host was paused or un-paused. userInfo: "hostID" (UUID) and
+    /// "paused" (Bool). Every window applies it to its own host list —
+    /// each holds a copy, and a pause that reached only the window it was
+    /// set in left every other window listing that host (issue #1).
+    static let hostPauseChanged = Notification.Name("hostPauseChanged")
     static let toggleMemoryChart = Notification.Name("toggleMemoryChart")
     static let toggleAllContainers = Notification.Name("toggleAllContainers")
     static let toggleClockFormat = Notification.Name("toggleClockFormat")
@@ -610,6 +615,8 @@ public class AppState: ObservableObject {
     var dashboardServer: DashboardServer?
 
     /// Create a new instance.
+    private var pauseObserver: NSObjectProtocol?
+
     public init() {
         self.windowIndex = WindowIndexPool.shared.claim()
         // A window left compact comes back compact (its frame is restored
@@ -639,10 +646,18 @@ public class AppState: ObservableObject {
         // whichever background queue reads it first: a lazy var is not
         // safe to initialize from two threads at once.
         _ = transport
+        pauseObserver = NotificationCenter.default.addObserver(
+            forName: .hostPauseChanged, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let id = note.userInfo?["hostID"] as? UUID,
+                  let paused = note.userInfo?["paused"] as? Bool else { return }
+            self?.applyHostPause(id, paused: paused)
+        }
     }
 
     deinit {
         WindowIndexPool.shared.release(windowIndex)
+        if let pauseObserver { NotificationCenter.default.removeObserver(pauseObserver) }
     }
 
     // MARK: - Host Helpers
@@ -1182,6 +1197,7 @@ public class AppState: ObservableObject {
                 // After the pool has moved, so this reuses that terminal.
                 DispatchQueue.main.async {
                     if wasActive { self.activeSession = renamed }
+                    SessionEnumerationGate.shared.invalidate(hostID: session.source.hostID)
                     self.refreshSessionList = true
                 }
             }
@@ -1358,6 +1374,7 @@ public class AppState: ObservableObject {
                 NetworkTopologyStore.shared.forget(sessionID: id)
                 NotificationCenter.default.post(name: .sessionKilled, object: id)
                 self.allSessions.removeAll { $0.id == id }
+                SessionEnumerationGate.shared.invalidate(hostID: session.source.hostID)
                 self.refreshSessionList = true
             }
         }

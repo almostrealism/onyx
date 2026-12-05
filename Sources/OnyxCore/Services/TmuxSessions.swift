@@ -15,10 +15,23 @@ public enum TmuxSessions {
     /// `tmux ls` with each session's name and tmux's own unix timestamp of
     /// its last activity — the idle indicator's question, answered by the
     /// command we were running anyway. Empty output (no server) is fine.
+    ///
+    /// In a container there's no `|| true`: the exit status says whether
+    /// the container HAS tmux (`containerLacksTmux`), so enumeration can
+    /// stop asking one that doesn't (issue #1). No `$?` either — the
+    /// login shell may be fish.
     public static func listScript(container: String? = nil) -> String {
-        let ls = "tmux ls -F \"#{session_name}|#{session_activity}\" 2>/dev/null || true"
-        guard let container else { return ls }
+        let ls = "tmux ls -F \"#{session_name}|#{session_activity}\" 2>/dev/null"
+        guard let container else { return ls + " || true" }
         return "docker exec \(safeContainer(container)) \(ls)"
+    }
+
+    /// Whether a container's `listScript` run says it has no tmux: docker
+    /// exits 127 for "executable file not found" (126 on some versions,
+    /// and for one it can't run). 1 is "no server running" — tmux is
+    /// there, with no sessions — and 255 is ssh's, the connection.
+    public static func containerLacksTmux(exitCode: Int32) -> Bool {
+        exitCode == 126 || exitCode == 127
     }
 
     /// Parse `listScript`'s output. Lines that can't be a session name —

@@ -1088,7 +1088,7 @@ class OnyxTerminalView: NSView {
             guard self.hasStarted else { return }
             let elapsed = Date().timeIntervalSince(self.lastEnumerationTime)
             if elapsed >= 60 {
-                self.softRefreshSessions()
+                self.enumerateAllSessions(trigger: .timer) {}
             }
         }
     }
@@ -1546,6 +1546,9 @@ extension OnyxTerminalView: LocalProcessTerminalViewDelegate {
                         self.activeSessionID = nil
                     }
                     self.rapidDeaths = 0
+                    if let hostID = self.appState.keySetupHostID {
+                        SessionEnumerationGate.shared.invalidate(hostID: hostID)
+                    }
                     self.enumerateAllSessions {
                         self.connectToActiveSession()
                         // Re-enumerate after a delay to pick up the tmux session

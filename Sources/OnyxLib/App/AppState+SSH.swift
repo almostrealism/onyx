@@ -251,6 +251,18 @@ extension AppState {
         guard var host = host(for: hostID), host.paused != paused else { return }
         host.paused = paused
         updateHost(host)
+        SessionEnumerationGate.shared.forget(hostID: hostID)
+        // The other windows hold their own copies of the host list.
+        NotificationCenter.default.post(name: .hostPauseChanged, object: self,
+                                        userInfo: ["hostID": hostID, "paused": paused])
+    }
+
+    /// Another window paused or un-paused a host: take the flag, without
+    /// saving (that window saved) or announcing it again.
+    func applyHostPause(_ hostID: UUID, paused: Bool) {
+        guard let idx = hosts.firstIndex(where: { $0.id == hostID }),
+              hosts[idx].paused != paused else { return }
+        hosts[idx].paused = paused
     }
 
     /// Claim a utility SSH channel for `host`. Returns a release closure

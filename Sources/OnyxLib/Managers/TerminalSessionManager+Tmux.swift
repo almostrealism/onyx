@@ -106,6 +106,9 @@ extension OnyxTerminalView {
             self.rapidDeaths = 0
             if exitCode == 0 {
                 OnyxLog.session.notice("tmux installed on \(plan?.hostLabel ?? "?", privacy: .public)")
+                if let hostID = self.appState.activeSession?.source.hostID {
+                    SessionEnumerationGate.shared.invalidate(hostID: hostID)
+                }
                 self.enumerateAllSessions(then: {
                     self.connectToActiveSession()
                 })
