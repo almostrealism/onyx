@@ -4,6 +4,28 @@ Onyx updates itself with [Sparkle](https://sparkle-project.org) 2, from
 0.24 on. It's Phase 1, item 1 of [strategy/playbook.md](strategy/playbook.md):
 before this, every user had to come back to the website for every release.
 
+## Status: what's left before it works (2026-12-05)
+
+The code shipped in fc4a06c. These steps are the release owner's, as
+`michael`, because the key and the Developer ID live in that account's
+keychain:
+
+- [ ] **Make the key, once:** `scripts/sparkle-keys.sh`, then commit
+      `Sources/OnyxApp/Info.plist`. Until then package.sh warns and
+      builds can't update ([One-time setup](#one-time-setup-before-the-024-release)).
+- [ ] **Back it up:** `scripts/sparkle-keys.sh --export ~/onyx-sparkle-key.txt`,
+      store the file in a password manager, then delete it.
+- [ ] **Rehearse an update** on a test user or a spare Mac, from a local
+      feed, before 0.24 ships ([Rehearsing](#rehearsing-an-update-before-a-release)).
+      It hasn't run end to end yet.
+- [ ] **Tell people:** 0.23 and earlier have no updater. 0.24's release
+      notes and the site should say that this one download is the last
+      manual one.
+- [ ] **Release 0.24** as usual. release.sh attaches the appcast and
+      checks that `releases/latest` serves it.
+
+Tick these here as they're done.
+
 ## How it works
 
 - **The feed** is `appcast.xml` on the **latest GitHub release**. The app's
