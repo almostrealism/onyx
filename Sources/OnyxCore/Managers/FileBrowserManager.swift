@@ -10,7 +10,9 @@
 //            A long-running search Process is tracked and cancellable.
 // Invariants:
 //   - savedFolders / recentFiles are filtered by activeHost.id at read time
-//   - currentPath, when set, refers to a path on the currently active host
+//   - currentPath, when set, refers to a path on `browsedHostID`; the view
+//     calls followActiveHost() so that is the active host (a path from
+//     another machine listed nothing, and every step from it failed)
 //   - At most one searchJob is running at a time
 //   - recentFiles is bounded by maxRecentFiles per host
 //
@@ -274,8 +276,155 @@ public class FileBrowserManager: ObservableObject {
             .max(by: { $0.count < $1.count })
     }
 
+    // MARK: - Following the active host
+
+    /// The host `currentPath` is a path on.
+    public private(set) var browsedHostID: UUID?
+    /// Where the browser was on each host, to go back to on switching back.
+    private var lastPathByHost: [UUID: String] = [:]
+
+    /// Folders worth favoriting on a host that has none (`followActiveHost`
+    /// asks the host). The panel offers them so a first visit isn't just
+    /// an empty box and a +.
+    @Published public private(set) var suggestedFolders: [SuggestedFolder] = []
+    private var suggestionsHostID: UUID?
+
+    /// The active host changed, or the browser is about to be shown: make
+    /// sure what it shows is on the active host.
+    ///
+    /// It used to keep the last host's folder — a path that usually
+    /// doesn't exist on the new one, so it listed nothing and every step
+    /// from it failed. Now it goes back to where you were on this host;
+    /// failing that, a host with no favorites opens at `/`, and one with
+    /// favorites shows them to pick from.
+    ///
+    /// `session`: the tmux session in front, whose folder is the first
+    /// suggestion. Idempotent: a call on the same host does nothing.
+    public func followActiveHost(session: String? = nil) {
+        let hostID = appState.activeHost?.id ?? HostConfig.localhostID
+        if activeFolders.isEmpty, suggestionsHostID != hostID {
+            loadSuggestions(session: session)
+        }
+        guard hostID != browsedHostID else { return }
+        if let old = browsedHostID, let path = currentPath {
+            lastPathByHost[old] = path
+        }
+        browsedHostID = hostID
+
+        closeFile()                         // may restore a search…
+        wasSearchActiveBeforeFile = false
+        if isSearchActive { clearSearch() } // …which belonged to the last host
+        pathHistory = []
+        lastSelectedFavoritePath = nil
+        entries = []
+        collapsedEntries = []
+        tree = FileTree()
+        error = nil
+        gitManager.clear()
+        currentPath = nil
+
+        if let path = Self.landingPath(remembered: lastPathByHost[hostID],
+                                       favorites: activeFolders.map(\.path)) {
+            navigateTo(path)
+        }
+    }
+
+    /// Where a host opens: where you last were on it; else, with no
+    /// favorites, the root; else nowhere — the favorites are the choice.
+    public static func landingPath(remembered: String?, favorites: [String]) -> String? {
+        if let remembered { return remembered }
+        return favorites.isEmpty ? "/" : nil
+    }
+
+    /// Ask the active host for folders to suggest: the front session's
+    /// folder, home, and the usual homes of code that exist there.
+    private func loadSuggestions(session: String?) {
+        let host = appState.activeHost ?? .localhost
+        suggestionsHostID = host.id
+        suggestedFolders = []
+        guard appState.hostUsable(host) else { return }
+        let transport = appState.transport
+        let script = Self.suggestionScript(session: session)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let run = transport.runScript(script, on: host, timeout: 10, label: "files:suggest")
+            guard let output = run.cleaned else { return }
+            let found = Self.parseSuggestions(output)
+            DispatchQueue.main.async {
+                guard let self, self.suggestionsHostID == host.id,
+                      (self.appState.activeHost ?? .localhost).id == host.id else { return }
+                self.suggestedFolders = found
+            }
+        }
+    }
+
+    /// The suggestion probe. No `'` (it may ride inside `$SHELL -lc '…'`),
+    /// no `!` and no globs (an interactive zsh runs it).
+    public static let suggestedDirectories = ["src", "code", "projects", "dev", "work", "repos", "workspace", "git"]
+
+    public static func suggestionScript(session: String?) -> String {
+        var lines: [String] = []
+        if let session {
+            lines.append("echo \"CWD $(tmux display -p -t \(TmuxSessions.safeSession(session)) \"#{pane_current_path}\" 2>/dev/null)\"")
+        }
+        lines.append("echo \"HOME $HOME\"")
+        lines.append("for d in \(suggestedDirectories.joined(separator: " ")); do [ -d \"$HOME/$d\" ] && echo \"DIR $HOME/$d\"; done")
+        lines.append("true")
+        return lines.joined(separator: "\n")
+    }
+
+    /// Parse `suggestionScript`'s output, most useful first, no repeats.
+    /// A TTY may echo the script back; echoed lines start with `echo` or
+    /// still say `$HOME`, so only known tags followed by a `/` path count.
+    public static func parseSuggestions(_ output: String) -> [SuggestedFolder] {
+        var home: String?
+        var cwd: String?
+        var dirs: [String] = []
+        for raw in output.components(separatedBy: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let space = line.firstIndex(of: " ") else { continue }
+            let kind = line[..<space]
+            let path = String(line[line.index(after: space)...]).trimmingCharacters(in: .whitespaces)
+            guard path.hasPrefix("/") else { continue }
+            switch kind {
+            case "HOME": home = path
+            case "CWD": cwd = path
+            case "DIR": if !dirs.contains(path) { dirs.append(path) }
+            default: continue
+            }
+        }
+        var result: [SuggestedFolder] = []
+        func add(_ path: String, _ why: String) {
+            let p = FavoriteTree.normalize(path)
+            guard !p.isEmpty, p != "/", !result.contains(where: { $0.path == p }) else { return }
+            result.append(SuggestedFolder(path: p, label: Self.abbreviate(p, home: home), why: why))
+        }
+        if let cwd { add(cwd, "this session") }
+        if let home { add(home, "home") }
+        for d in dirs { add(d, "") }
+        return result
+    }
+
+    /// `/home/me/src` → `~/src`.
+    public static func abbreviate(_ path: String, home: String?) -> String {
+        guard let home = home.map(FavoriteTree.normalize), !home.isEmpty, home != "/" else { return path }
+        if path == home { return "~" }
+        if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
+        return path
+    }
+
+    /// Make a suggestion a favorite, and open it.
+    public func adoptSuggestion(_ folder: SuggestedFolder) {
+        addFolder(folder.path)
+        lastSelectedFavoritePath = folder.path
+        pathHistory = []
+        currentPath = nil
+        navigateTo(folder.path)
+    }
+
     /// Navigate to.
     public func navigateTo(_ path: String) {
+        // The path is on the host that's active now — whatever was shown.
+        browsedHostID = appState.activeHost?.id ?? HostConfig.localhostID
         // Navigating into a directory leaves search behind. Without this,
         // a still-active search from before masks the directory listing and
         // its git landing (the content chain prioritizes SearchResultsView),
@@ -1150,5 +1299,21 @@ public class FileBrowserManager: ObservableObject {
             .replacingOccurrences(of: "$", with: "\\$")
             .replacingOccurrences(of: "`", with: "\\`")
         return "\"\(escaped)\""
+    }
+}
+
+/// A folder the file browser offers to favorite on a host with none.
+public struct SuggestedFolder: Identifiable, Equatable, Sendable {
+    public let path: String
+    /// How it reads: `~/src`.
+    public let label: String
+    /// Why it's offered ("home", "this session"), or empty.
+    public let why: String
+    public var id: String { path }
+
+    public init(path: String, label: String, why: String) {
+        self.path = path
+        self.label = label
+        self.why = why
     }
 }

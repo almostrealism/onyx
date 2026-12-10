@@ -107,6 +107,9 @@ extension AppState {
         // open traps the user — they'd have to hit Back repeatedly to reach the
         // results. (selection was captured above, before closeFile clears it.)
         browser.closeFile()
+        // The search home must be on the host in front, not the last one
+        // the browser showed.
+        browser.followActiveHost()
 
         if !showFullFileBrowser { activeRightPanel = .fileBrowser }
 

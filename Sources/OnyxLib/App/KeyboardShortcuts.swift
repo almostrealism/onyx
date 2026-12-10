@@ -415,7 +415,9 @@ public class ShortcutManager {
             // untouched.
             if flags == .command && chars.lowercased() == "v" && fileBrowserActive
                 && !terminalHasKeyboard && !textFieldHasKeyboard && !hasRealTextInput,
-               let browser = state?.fileBrowserManager, browser.currentPath != nil {
+               let browser = state?.fileBrowserManager, browser.currentPath != nil,
+               // Never upload into a folder of a host that isn't in front.
+               browser.browsedHostID == (state?.activeHost?.id ?? HostConfig.localhostID) {
                 let urls = FileBrowserManager.fileURLs(on: .general)
                 if !urls.isEmpty {
                     browser.uploadFiles(urls)

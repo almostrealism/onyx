@@ -219,6 +219,7 @@ struct FileBrowserView: View {
                     .transition(.move(edge: .bottom))
             }
         }
+        .followsActiveHost(appState: appState, browser: browser)
         .onChange(of: appState.allSessions.count) {
             // Auto-retry if we had a connectivity error and sessions just appeared
             if let error = browser.error,
@@ -344,12 +345,10 @@ struct FavoritesGridSection: View {
                 }
                 .frame(maxHeight: Self.heightBudget)
                 .onPreferenceChange(GridWidthKey.self) { gridWidth = $0 }
-            } else if !browser.showAddFolder {
-                Text("No favorites yet — tap + to add a folder")
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundColor(.gray.opacity(0.4))
+            } else {
+                NoFavoritesView(appState: appState, browser: browser)
                     .padding(.horizontal, 12)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, 12)
             }
         }
         .background(Color.black.opacity(0.25))
@@ -536,6 +535,11 @@ struct FolderSidebar: View {
                 .background(Color.white.opacity(0.03))
 
                 Divider().background(Color.white.opacity(0.1))
+            }
+
+            if browser.activeFolders.isEmpty {
+                NoFavoritesView(appState: appState, browser: browser)
+                    .padding(12)
             }
 
             // Folder list
@@ -1832,6 +1836,7 @@ struct FullFileBrowserView: View {
                 }
             }
         }
+        .followsActiveHost(appState: appState, browser: browser)
     }
 
     private func downloadCurrentFile() {
@@ -1896,5 +1901,94 @@ struct FilePreviewOverlay: View {
 
     private var attributedContent: AttributedString {
         return SyntaxHighlighter.highlight(content, fileName: fileName)
+    }
+}
+
+
+// MARK: - Following the active host, and a host with no favorites
+
+private struct FollowsActiveHost: ViewModifier {
+    @ObservedObject var appState: AppState
+    let browser: FileBrowserManager
+
+    /// The front tmux session on the host itself (not a container's),
+    /// whose folder is the first suggestion.
+    private var session: String? {
+        guard let s = appState.activeSession, case .host = s.source else { return nil }
+        return s.name
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { browser.followActiveHost(session: session) }
+            .onChange(of: appState.activeHost?.id) { browser.followActiveHost(session: session) }
+            .onChange(of: browser.activeFolders.isEmpty) { browser.followActiveHost(session: session) }
+    }
+}
+
+extension View {
+    /// Keep the file browser on the active host's files
+    /// (`FileBrowserManager.followActiveHost`).
+    func followsActiveHost(appState: AppState, browser: FileBrowserManager) -> some View {
+        modifier(FollowsActiveHost(appState: appState, browser: browser))
+    }
+}
+
+/// What the favorites area shows on a host with none: what favorites are
+/// for, and folders on this host worth one, a click each. Deliberately
+/// roomier than a row — it's the moment someone learns the feature.
+struct NoFavoritesView: View {
+    @ObservedObject var appState: AppState
+    @ObservedObject var browser: FileBrowserManager
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("No favorites on \(appState.activeHost?.label ?? "this Mac") yet")
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .foregroundColor(.white.opacity(0.8))
+            Text("Favorites are the folders you come back to: one click opens them. Until you add one, this machine opens at /.")
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundColor(.gray.opacity(0.55))
+                .fixedSize(horizontal: false, vertical: true)
+
+            if !browser.suggestedFolders.isEmpty {
+                Text("SUGGESTED")
+                    .font(.system(size: 9, weight: .medium, design: .monospaced))
+                    .foregroundColor(.gray.opacity(0.45))
+                    .tracking(1)
+                    .padding(.top, 2)
+                FlowLayout(spacing: 6, lineSpacing: 6) {
+                    ForEach(browser.suggestedFolders) { folder in
+                        Button(action: { browser.adoptSuggestion(folder) }) {
+                            HStack(spacing: 5) {
+                                Image(systemName: "heart")
+                                    .font(.system(size: 9))
+                                Text(folder.label)
+                                    .font(.system(size: 11, design: .monospaced))
+                                if !folder.why.isEmpty {
+                                    Text(folder.why)
+                                        .font(.system(size: 9, design: .monospaced))
+                                        .foregroundColor(.gray.opacity(0.5))
+                                }
+                            }
+                            .foregroundColor(appState.accentColor)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(appState.accentColor.opacity(0.1))
+                            .cornerRadius(5)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Add \(folder.path) to favorites and open it")
+                    }
+                }
+            }
+
+            Text(browser.suggestedFolders.isEmpty
+                 ? "Add one with +, or with ♡ while you're in a folder."
+                 : "Or add any folder with +, or with ♡ while you're in it.")
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundColor(.gray.opacity(0.4))
+        }
+        .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
     }
 }
