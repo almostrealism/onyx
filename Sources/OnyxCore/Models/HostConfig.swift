@@ -210,6 +210,18 @@ public struct AppearanceConfig: Codable {
     /// Whether the merged pull-request list shows drafts, hides them, or
     /// shows only them.
     public var prDraftFilter: PRDraftFilter = .all
+    /// Whether open PRs sort by `prLabelOrder` (docs/pr-list.md). Kept
+    /// apart from the order so switching it off doesn't lose the order.
+    public var prSortByLabels: Bool = false
+    /// Label names, most important first. A PR sorts by the earliest of
+    /// its labels named here; one with none of them goes after.
+    public var prLabelOrder: [String] = []
+    /// How the overlay's OPEN PRs section groups its list.
+    public var prGrouping: PRGrouping = .none
+    /// The overlay's label filter chips that are on. Any match keeps a PR.
+    public var prFilterLabels: [String] = []
+    /// The overlay's org filter chips that are on.
+    public var prFilterOrgs: [String] = []
     /// When true, the monitor lists every docker container rather than
     /// only those that have used CPU recently. A standing preference —
     /// "I want to see all of them" rarely changes by the minute — so it
@@ -347,6 +359,7 @@ public struct AppearanceConfig: Codable {
         case showAllContainers, prDraftFilter, hasSeenWalkthrough
         case showMenuBarItem, externalDelivery
         case agendaPane, sshEngine, hiddenCalendars
+        case prSortByLabels, prLabelOrder, prGrouping, prFilterLabels, prFilterOrgs
         // Stored under a new name since 0.20, when the default became
         // off. Every config saved before then wrote `true` whether or not
         // anyone chose it, so the old key can't tell a choice from the
@@ -377,6 +390,11 @@ public struct AppearanceConfig: Codable {
         self.simpleShowSidePanel        = try c.decodeIfPresent(Bool.self,           forKey: .simpleShowSidePanel)        ?? false
         self.showAllContainers          = try c.decodeIfPresent(Bool.self,           forKey: .showAllContainers)          ?? false
         self.prDraftFilter              = try c.decodeIfPresent(PRDraftFilter.self, forKey: .prDraftFilter)              ?? .all
+        self.prSortByLabels             = try c.decodeIfPresent(Bool.self,           forKey: .prSortByLabels)             ?? false
+        self.prLabelOrder               = try c.decodeIfPresent([String].self,       forKey: .prLabelOrder)               ?? []
+        self.prGrouping                 = try c.decodeIfPresent(PRGrouping.self,     forKey: .prGrouping)                 ?? .none
+        self.prFilterLabels             = try c.decodeIfPresent([String].self,       forKey: .prFilterLabels)             ?? []
+        self.prFilterOrgs               = try c.decodeIfPresent([String].self,       forKey: .prFilterOrgs)               ?? []
         self.hasSeenWalkthrough         = try c.decodeIfPresent(Bool.self,           forKey: .hasSeenWalkthrough)         ?? false
         self.showMenuBarItem            = try c.decodeIfPresent(Bool.self,           forKey: .showMenuBarItem)            ?? true
         self.shiftTabCyclesSessions     = try c.decodeIfPresent(Bool.self,           forKey: .shiftTabCyclesSessions)     ?? false

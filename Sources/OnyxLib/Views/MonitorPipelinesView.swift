@@ -28,6 +28,15 @@ struct PullRequestsSection: View {
             .filter { appState.appearance.prDraftFilter.keeps($0) }
     }
 
+    private var chipFilter: PRListFilter {
+        PRListFilter(labels: Set(appState.appearance.prFilterLabels),
+                     orgs: Set(appState.appearance.prFilterOrgs))
+    }
+
+    private var labelOrder: [String] {
+        appState.appearance.prSortByLabels ? appState.appearance.prLabelOrder : []
+    }
+
     private var anyConfigured: Bool { ghConfig.isConfigured || glConfig.isConfigured }
     private var isLoading: Bool { ghManager.isLoading || glManager.isLoading }
     private var firstError: String? {
@@ -39,6 +48,9 @@ struct PullRequestsSection: View {
 
     var body: some View {
         if anyConfigured {
+            let all = merged
+            let filter = chipFilter
+            let shown = all.filter { filter.keeps($0) }
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("OPEN PRs")
@@ -46,8 +58,9 @@ struct PullRequestsSection: View {
                         .foregroundColor(appState.accentColor)
                         .tracking(2)
                     Spacer()
-                    if !merged.isEmpty {
-                        Text("\(merged.count)")
+                    if !all.isEmpty {
+                        groupingMenu
+                        Text(filter.isActive ? "\(shown.count) of \(all.count)" : "\(all.count)")
                             .monitorFont(size: 10)
                             .foregroundColor(.gray.opacity(0.4))
                     }
@@ -57,19 +70,147 @@ struct PullRequestsSection: View {
                         .monitorFont(size: 10)
                         .foregroundColor(.red.opacity(0.6))
                         .lineLimit(2)
-                } else if merged.isEmpty {
+                } else if all.isEmpty {
                     Text(isLoading ? "Loading…" : "No open PRs")
                         .monitorFont(size: 11)
                         .foregroundColor(.gray.opacity(0.4))
                 } else {
-                    ForEach(merged) { pr in
-                        PullRequestRow(pr: pr, runs: ci.runs(for: pr),
-                                       labels: labelFilter.shown(pr),
-                                       accentColor: appState.accentColor)
+                    PRFilterChips(prs: all, appState: appState, labelFilter: labelFilter)
+                    if shown.isEmpty {
+                        Text("No open PRs match these filters")
+                            .monitorFont(size: 11)
+                            .foregroundColor(.gray.opacity(0.4))
+                    }
+                    let groups = PRListArrangement.groups(shown, by: appState.appearance.prGrouping,
+                                                          labelOrder: labelOrder) { ci.runs(for: $0) }
+                    ForEach(groups, id: \.title) { group in
+                        if !group.title.isEmpty {
+                            HStack(spacing: 6) {
+                                Text(group.title)
+                                    .monitorFont(size: 9, weight: .medium)
+                                    .foregroundColor(.gray.opacity(0.55))
+                                    .tracking(1.5)
+                                Text("\(group.prs.count)")
+                                    .monitorFont(size: 9)
+                                    .foregroundColor(.gray.opacity(0.35))
+                            }
+                            .padding(.top, 4)
+                        }
+                        ForEach(group.prs) { pr in
+                            PullRequestRow(pr: pr, runs: ci.runs(for: pr),
+                                           labels: labelFilter.shown(pr),
+                                           accentColor: appState.accentColor)
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// Group the list by readiness or by CI, or not at all. A menu, not a
+    /// popover: a popover that changes size crashes the app (CLAUDE.md).
+    private var groupingMenu: some View {
+        let current = appState.appearance.prGrouping
+        return Menu {
+            ForEach(PRGrouping.allCases, id: \.self) { g in
+                Button {
+                    appState.appearance.prGrouping = g
+                    appState.saveAppearance()
+                } label: {
+                    if g == current { Label(g.label, systemImage: "checkmark") } else { Text(g.label) }
+                }
+            }
+        } label: {
+            Text(current.shortLabel)
+                .monitorFont(size: 9)
+                .foregroundColor(current == .none ? .gray.opacity(0.4) : appState.accentColor.opacity(0.8))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Group open PRs: by whether they're ready to merge, or by what their CI is doing")
+    }
+}
+
+/// The overlay's filter chips: a PR's org (owner, or GitLab top group) and
+/// its labels. A chip on narrows the list to PRs that have it; several of
+/// one kind keep a PR that has any of them. Shown only where there is
+/// something to narrow — more than one org, any label worth naming.
+struct PRFilterChips: View {
+    let prs: [PullRequest]
+    @ObservedObject var appState: AppState
+    @ObservedObject var labelFilter: LabelFilterStore
+
+    var body: some View {
+        let config = appState.appearance
+        let chosenOrgs = Set(config.prFilterOrgs)
+        let chosenLabels = Set(config.prFilterLabels)
+        let orgs = PRListArrangement.offeredOrgs(prs, chosen: chosenOrgs)
+        let labels = PRListArrangement.offeredLabels(
+            prs, meaningful: labelFilter.included.union(config.prLabelOrder),
+            order: config.prLabelOrder, chosen: chosenLabels, colors: labelFilter.colors)
+        if !orgs.isEmpty || !labels.isEmpty {
+            FlowLayout(spacing: 4, lineSpacing: 4) {
+                ForEach(orgs, id: \.self) { org in
+                    chip(on: chosenOrgs.contains(org), help: "Only PRs in \(org)") {
+                        Image(systemName: "folder")
+                            .font(.system(size: 7))
+                            .foregroundColor(.gray.opacity(0.7))
+                        Text(org).monitorFont(size: 9)
+                    } toggle: { toggle(org, in: \.prFilterOrgs) }
+                }
+                ForEach(labels, id: \.name) { label in
+                    chip(on: chosenLabels.contains(label.name), help: "Only PRs labeled \(label.name)") {
+                        PRLabelDot(label: label)
+                        Text(label.name).monitorFont(size: 9)
+                    } toggle: { toggle(label.name, in: \.prFilterLabels) }
+                }
+                if !chosenOrgs.isEmpty || !chosenLabels.isEmpty {
+                    Button("clear") {
+                        appState.appearance.prFilterOrgs = []
+                        appState.appearance.prFilterLabels = []
+                        appState.saveAppearance()
+                    }
+                    .buttonStyle(.plain)
+                    .monitorFont(size: 9)
+                    .foregroundColor(appState.accentColor.opacity(0.7))
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func toggle(_ name: String, in key: WritableKeyPath<AppearanceConfig, [String]>) {
+        var config = appState.appearance
+        if let i = config[keyPath: key].firstIndex(of: name) {
+            config[keyPath: key].remove(at: i)
+        } else {
+            config[keyPath: key].append(name)
+        }
+        appState.appearance = config
+        appState.saveAppearance()
+    }
+
+    private func chip<Content: View>(on: Bool, help: String,
+                                     @ViewBuilder content: () -> Content,
+                                     toggle: @escaping () -> Void) -> some View {
+        Button(action: toggle) {
+            HStack(spacing: 3) { content() }
+                .foregroundColor(.white.opacity(on ? 0.9 : 0.5))
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(on ? appState.accentColor.opacity(0.22) : Color.white.opacity(0.04))
+                .overlay(RoundedRectangle(cornerRadius: 3)
+                    .stroke(on ? appState.accentColor.opacity(0.7) : Color.white.opacity(0.1),
+                            lineWidth: 0.5))
+                .cornerRadius(3)
+                .fixedSize()
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 }
 

@@ -335,6 +335,110 @@ struct PRLabelSettingsSection: View {
     }
 }
 
+/// The order labels sort open PRs in (docs/pr-list.md). Where a list
+/// follows CI activity the order only settles what's finished: running
+/// PRs stay newest first, then failed by label, then passed by label.
+struct PRLabelOrderSettingsSection: View {
+    @ObservedObject private var store = AppearanceStore.shared
+    @ObservedObject private var filter = LabelFilterStore.shared
+
+    var body: some View {
+        let order = store.config.prLabelOrder
+        let colors = filter.colors
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: Binding(get: { store.config.prSortByLabels },
+                                 set: { on in edit { $0.prSortByLabels = on } })) {
+                Text("Sort open PRs by label")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.75))
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .tint(Color.onyxBlue)
+
+            Text("A PR sorts by the highest of its labels in this list; PRs with none of them come last. Running PRs still come first, newest job first — then failed PRs by label, then passed ones. With the overlay grouped, labels sort within each group.")
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundColor(.gray.opacity(0.4))
+                .fixedSize(horizontal: false, vertical: true)
+
+            ForEach(Array(order.enumerated()), id: \.element) { index, name in
+                HStack(spacing: 6) {
+                    Text("\(index + 1)")
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundColor(.gray.opacity(0.4))
+                        .frame(width: 14, alignment: .trailing)
+                    PRLabelDot(label: PRLabel(name: name, colorHex: colors[name] ?? ""), size: 8)
+                    Text(name)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(.white.opacity(store.config.prSortByLabels ? 0.75 : 0.4))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer()
+                    orderButton("chevron.up", help: "Move up", disabled: index == 0) {
+                        edit { $0.prLabelOrder.swapAt(index, index - 1) }
+                    }
+                    orderButton("chevron.down", help: "Move down", disabled: index == order.count - 1) {
+                        edit { $0.prLabelOrder.swapAt(index, index + 1) }
+                    }
+                    orderButton("xmark", help: "Take out of the order", disabled: false) {
+                        edit { $0.prLabelOrder.remove(at: index) }
+                    }
+                }
+            }
+
+            let unplaced = filter.offered().filter { !order.contains($0) }
+            if !unplaced.isEmpty {
+                Text(order.isEmpty ? "Add labels, most important first:" : "Add:")
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundColor(.gray.opacity(0.5))
+                    .padding(.top, 2)
+                FlowLayout(spacing: 4, lineSpacing: 4) {
+                    ForEach(unplaced, id: \.self) { name in
+                        Button {
+                            edit { $0.prLabelOrder.append(name) }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "plus").font(.system(size: 7))
+                                PRLabelDot(label: PRLabel(name: name, colorHex: colors[name] ?? ""))
+                                Text(name).font(.system(size: 9, design: .monospaced))
+                            }
+                            .foregroundColor(.white.opacity(0.6))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color.white.opacity(0.05))
+                            .cornerRadius(3)
+                            .fixedSize()
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private func edit(_ change: (inout AppearanceConfig) -> Void) {
+        var config = store.config
+        change(&config)
+        store.config = config
+        store.save()
+    }
+
+    private func orderButton(_ symbol: String, help: String, disabled: Bool,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 8, weight: .semibold))
+                .foregroundColor(.white.opacity(disabled ? 0.15 : 0.5))
+                .frame(width: 14, height: 14)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .help(help)
+    }
+}
+
 /// Compact "only my PRs/MRs" switch with the auto-detected username shown
 /// once it's resolved. Shared by the GitHub and GitLab settings sections.
 struct MineOnlyToggle: View {

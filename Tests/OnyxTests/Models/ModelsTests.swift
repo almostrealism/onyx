@@ -493,6 +493,12 @@ final class CodableRoundTripTests: XCTestCase {
         config.externalDelivery = .never      // default is urgentOnly, so flip it
         config.agendaPane = .calendar         // default is reminders
         config.sshEngine = .builtInForSharedState  // default is openSSH
+        config.hiddenCalendars = ["Holidays"]
+        config.prSortByLabels = true
+        config.prLabelOrder = ["urgent", "ready"]
+        config.prGrouping = .pipeline
+        config.prFilterLabels = ["urgent"]
+        config.prFilterOrgs = ["almostrealism"]
 
         let data = try JSONEncoder().encode(config)
         let d = try JSONDecoder().decode(AppearanceConfig.self, from: data)
@@ -522,6 +528,12 @@ final class CodableRoundTripTests: XCTestCase {
         XCTAssertEqual(d.externalDelivery, .never)
         XCTAssertEqual(d.agendaPane, .calendar)
         XCTAssertEqual(d.sshEngine, .builtInForSharedState)
+        XCTAssertEqual(d.hiddenCalendars, ["Holidays"])
+        XCTAssertTrue(d.prSortByLabels)
+        XCTAssertEqual(d.prLabelOrder, ["urgent", "ready"])
+        XCTAssertEqual(d.prGrouping, .pipeline)
+        XCTAssertEqual(d.prFilterLabels, ["urgent"])
+        XCTAssertEqual(d.prFilterOrgs, ["almostrealism"])
     }
 
     /// Tripwire: if you add a stored property to AppearanceConfig, this
@@ -530,7 +542,7 @@ final class CodableRoundTripTests: XCTestCase {
     /// missing one of those steps is wiping every user's settings.
     func testAppearanceConfig_storedPropertyCount_isLocked() {
         let count = Mirror(reflecting: AppearanceConfig()).children.count
-        XCTAssertEqual(count, 26, """
+        XCTAssertEqual(count, 32, """
             AppearanceConfig has \(count) stored properties but the test
             expects a different number. If you ADDED a field, you must also:
               1. Add it to `CodingKeys` in HostConfig.swift

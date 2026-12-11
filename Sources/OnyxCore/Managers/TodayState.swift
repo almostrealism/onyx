@@ -140,7 +140,7 @@ public final class TodayState: ObservableObject {
 
     /// The visible PRs, most interesting first (see `PRInterest`).
     public func orderedPullRequests() -> [PullRequest] {
-        Self.ordered(visiblePullRequests()) { prPipelines.runs(for: $0) }
+        Self.ordered(visiblePullRequests(), labelOrder: labelOrder) { prPipelines.runs(for: $0) }
     }
 
     /// The ordered PRs that have a pipeline to show — simple mode's
@@ -161,45 +161,20 @@ public final class TodayState: ObservableObject {
         prs.filter { filter.keeps($0) }
     }
 
-    /// How interesting a PR is at a glance, lowest first.
-    ///
-    /// Today answers one question — what is happening — so a PR with
-    /// something in flight outranks one that is merely broken, and a broken
-    /// one outranks one that is finished and green. A green PR needs
-    /// nothing from you, which is exactly why it goes last and is the first
-    /// to be dropped when the list overflows.
-    public enum PRInterest: Int, Comparable {
-        case busy = 0        // something running or queued
-        case failing = 1     // nothing in flight, but something is red
-        case settled = 2     // finished, nothing failing
-
-        public static func < (a: PRInterest, b: PRInterest) -> Bool { a.rawValue < b.rawValue }
-
-        public static func of(_ runs: [PRPipelineRun]) -> PRInterest {
-            if PRPipelineRun.mostRecentlyActive(runs) != nil { return .busy }
-            if runs.contains(where: \.needsAttention) { return .failing }
-            return .settled
-        }
-    }
+    /// How interesting a PR is at a glance (`PRListArrangement.Interest`).
+    public typealias PRInterest = PRListArrangement.Interest
 
     /// Busy PRs first — most recently busy at the top — then failing
-    /// ones, then the settled ones. Within a tier the forge's own order
-    /// is kept, so the list doesn't reshuffle on every poll.
-    public static func ordered(_ prs: [PullRequest],
+    /// ones, then the settled ones. Within a tier the label order decides
+    /// when there is one (in the busy tier only as a tie-breaker), then
+    /// the forge's own order, so the list doesn't reshuffle on every poll.
+    public static func ordered(_ prs: [PullRequest], labelOrder: [String] = [],
                                runs: (PullRequest) -> [PRPipelineRun]) -> [PullRequest] {
-        prs.enumerated().sorted { a, b in
-            let (ra, rb) = (runs(a.element), runs(b.element))
-            let (ia, ib) = (PRInterest.of(ra), PRInterest.of(rb))
-            if ia != ib { return ia < ib }
-            // Inside the busy tier, the newest thing to have started or
-            // been queued is the one worth reading first.
-            if ia == .busy,
-               let sa = PRPipelineRun.mostRecentlyActive(ra)?.activeJob?.since,
-               let sb = PRPipelineRun.mostRecentlyActive(rb)?.activeJob?.since,
-               sa != sb {
-                return sa > sb
-            }
-            return a.offset < b.offset
-        }.map(\.element)
+        PRListArrangement.byActivity(prs, labelOrder: labelOrder, runs: runs)
+    }
+
+    /// The label order PRs sort by, or none when sorting by labels is off.
+    public var labelOrder: [String] {
+        settings.prSortByLabels ? settings.prLabelOrder : []
     }
 }

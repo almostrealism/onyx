@@ -565,6 +565,8 @@ struct SettingsView: View {
         PRWorkflowSettingsSection()
         // And which of their labels it shows.
         PRLabelSettingsSection()
+        // And the order those labels sort PRs in.
+        PRLabelOrderSettingsSection()
 
         GitHubSettingsSection()
         GitLabSettingsSection()

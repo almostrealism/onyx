@@ -877,7 +877,7 @@ final class SharedSettingsTests: XCTestCase {
 
     func testTheSharedSettingsAreExactlyThese() {
         XCTAssertEqual(Set(SharedSetting.allCases.map(\.rawValue)), [
-            "prDraftFilter", "remindersLists", "remindersDueSoonOnly",
+            "prDraftFilter", "prSortByLabels", "prLabelOrder", "remindersLists", "remindersDueSoonOnly",
             "agendaPane", "extraTimezones", "use12HourClock", "claudeHooksGatePermissions",
             "githubRepos", "githubUsername", "githubMineOnly",
             "gitlabProjects", "gitlabUsername", "gitlabMineOnly",
@@ -890,7 +890,10 @@ final class SharedSettingsTests: XCTestCase {
     func testPerMachineSettingsStayLocal() {
         let names = Set(SharedSetting.allCases.map(\.rawValue))
         for local in ["externalDelivery", "windowOpacity", "lastSessionByWindow", "sshEngine",
-                      "windowAccents", "simpleShowSidePanel", "showMenuBarItem"] {
+                      "windowAccents", "simpleShowSidePanel", "showMenuBarItem",
+                      // The overlay's chips and grouping are how THIS screen is
+                      // arranged; the phone has neither.
+                      "prGrouping", "prFilterLabels", "prFilterOrgs"] {
             XCTAssertFalse(names.contains(local), "\(local) belongs to one machine")
         }
     }
@@ -898,6 +901,8 @@ final class SharedSettingsTests: XCTestCase {
     func testEverySettingRoundTrips() {
         var config = AppearanceConfig()
         config.prDraftFilter = .hideDrafts
+        config.prSortByLabels = true
+        config.prLabelOrder = ["urgent", "ready"]
         config.remindersLists = ["Work", "Home"]
         config.remindersDueSoonOnly = true
         config.agendaPane = .calendar

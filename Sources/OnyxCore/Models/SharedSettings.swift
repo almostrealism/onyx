@@ -21,6 +21,10 @@ import Foundation
 public enum SharedSetting: String, CaseIterable, Codable {
     // In AppearanceConfig.
     case prDraftFilter
+    /// The label order, and whether PRs sort by it: the phone's Today
+    /// page lists PRs in the same order as the Mac.
+    case prSortByLabels
+    case prLabelOrder
     case remindersLists
     case remindersDueSoonOnly
     case agendaPane
@@ -52,6 +56,8 @@ public enum SharedSetting: String, CaseIterable, Codable {
     public func value(in config: AppearanceConfig) -> JSONValue? {
         switch self {
         case .prDraftFilter:        return .from(config.prDraftFilter)
+        case .prSortByLabels:       return .from(config.prSortByLabels)
+        case .prLabelOrder:         return .from(config.prLabelOrder)
         case .remindersLists:       return .from(config.remindersLists)
         case .remindersDueSoonOnly: return .from(config.remindersDueSoonOnly)
         case .agendaPane:           return .from(config.agendaPane)
@@ -80,6 +86,8 @@ public enum SharedSetting: String, CaseIterable, Codable {
         if value == self.value(in: config) { return }
         switch self {
         case .prDraftFilter:        if let v = value.decoded(as: PRDraftFilter.self) { config.prDraftFilter = v }
+        case .prSortByLabels:       if let v = value.decoded(as: Bool.self) { config.prSortByLabels = v }
+        case .prLabelOrder:         if let v = value.decoded(as: [String].self) { config.prLabelOrder = v }
         case .remindersLists:       if let v = value.decoded(as: [String].self) { config.remindersLists = v }
         case .remindersDueSoonOnly: if let v = value.decoded(as: Bool.self) { config.remindersDueSoonOnly = v }
         case .agendaPane:           if let v = value.decoded(as: AgendaPane.self) { config.agendaPane = v }
@@ -106,7 +114,7 @@ public enum SharedSetting: String, CaseIterable, Codable {
     /// Settings kept in a store rather than in AppearanceConfig.
     public var livesInAStore: Bool {
         switch self {
-        case .prDraftFilter, .remindersLists, .remindersDueSoonOnly, .agendaPane,
+        case .prDraftFilter, .prSortByLabels, .prLabelOrder, .remindersLists, .remindersDueSoonOnly, .agendaPane,
              .extraTimezones, .use12HourClock, .claudeHooksGatePermissions:
             return false
         default:
