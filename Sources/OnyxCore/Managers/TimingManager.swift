@@ -54,6 +54,21 @@ public class TimingManager: ObservableObject {
     /// Every selected project together — the "total" column beside them.
     @Published public var combined: TimingGroup?
 
+    /// The week's hours across every project tile, for the line under
+    /// them in simple mode — or nil when there's nothing to add up: fewer
+    /// than two tiles drawn (a tile is drawn only with time this week).
+    /// From `combined`, where each row counts once even if one selected
+    /// project sits inside another. Agent hours aren't yours and stay out.
+    public var weekTotalAcrossTiles: Double? {
+        Self.weekTotal(groups: groups, combined: combined)
+    }
+
+    static func weekTotal(groups: [TimingGroup], combined: TimingGroup?) -> Double? {
+        guard groups.filter({ $0.totalWeekHours > 0 }).count > 1,
+              let total = combined?.totalWeekHours, total > 0 else { return nil }
+        return total
+    }
+
     /// Agent hours from the flowtree controller (AgentTimeStore), shaped
     /// like a project so it gets the same numbers: the week, per day, and
     /// the 4-week and 30-day averages. Never in `groups`, so never in the

@@ -51,6 +51,7 @@ struct SimpleMonitorBody: View {
             // project's name too, a line taller.
             let bottomStripHeight = Self.bottomStripHeight(
                 titledTimingTiles: (timing.isConfigured && timing.groups.count > 1) || timing.agents != nil,
+                timingTotal: timing.isConfigured && timing.weekTotalAcrossTiles != nil,
                 fontScale: fontScale)
             let chartArea = max(0, geo.size.height - bottomStripHeight - 16)
             let single = MonitorChartLayout.singleHost(
@@ -172,10 +173,13 @@ extension SimpleMonitorBody {
     /// Timing tile, plus a margin — the row is centered, so a member
     /// taller than the strip would spill up into the charts and off the
     /// bottom edge alike.
-    static func bottomStripHeight(titledTimingTiles: Bool, fontScale: CGFloat) -> CGFloat {
-        let base: CGFloat = 84 * fontScale
-        guard titledTimingTiles else { return base }
-        return base + MonitorChartLayout.lineHeight(9, fontScale: fontScale) + 5
+    /// The week's total under the tiles adds one small line more.
+    static func bottomStripHeight(titledTimingTiles: Bool, timingTotal: Bool = false,
+                                  fontScale: CGFloat) -> CGFloat {
+        var height: CGFloat = 84 * fontScale
+        if titledTimingTiles { height += MonitorChartLayout.lineHeight(9, fontScale: fontScale) + 5 }
+        if timingTotal { height += MonitorChartLayout.lineHeight(9, fontScale: fontScale) + 3 }
+        return height
     }
 }
 
@@ -208,16 +212,31 @@ struct MonitorBottomStrip<Workloads: View>: View {
                     SimpleSessionActivityStrip(appState: appState)
                 }
                 SimplePipelinesStrip()
-                if timing.isConfigured {
-                    // One tile per selected project, in the order chosen.
-                    ForEach(timing.groups) { group in
-                        WeeklyTimingTile(group: group, showsTitle: timing.groups.count > 1,
-                                         accentColor: accentColor)
+                // The project tiles, and under them — right-aligned, small —
+                // the week's total across them when there's more than one
+                // to add up. The agents tile stands apart, top-aligned with
+                // them: its hours aren't in the total, so the total mustn't
+                // sit under it.
+                HStack(alignment: .top, spacing: 12) {
+                    if timing.isConfigured {
+                        VStack(alignment: .trailing, spacing: 3) {
+                            HStack(alignment: .center, spacing: 12) {
+                                // One tile per selected project, in the order chosen.
+                                ForEach(timing.groups) { group in
+                                    WeeklyTimingTile(group: group, showsTitle: timing.groups.count > 1,
+                                                     accentColor: accentColor)
+                                }
+                            }
+                            if let total = timing.weekTotalAcrossTiles {
+                                WeeklyTimingTotal(hours: total)
+                                    .padding(.trailing, 2)
+                            }
+                        }
                     }
-                }
-                // Agent hours last, titled, in their own color: not yours.
-                if let agents = timing.agents {
-                    WeeklyTimingTile(group: agents, accentColor: accentColor, isAgents: true)
+                    // Agent hours last, titled, in their own color: not yours.
+                    if let agents = timing.agents {
+                        WeeklyTimingTile(group: agents, accentColor: accentColor, isAgents: true)
+                    }
                 }
             }
             .frame(height: height)

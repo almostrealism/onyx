@@ -58,11 +58,11 @@ public struct WeeklyTimingTile: View {
                                        thickness: 10,
                                        length: Self.contentWidth)
                 }
-                Text(isAgents && total == 0 ? "0h" : formatHours(total))
+                Text(isAgents && total == 0 ? "0h" : Self.formatHours(total))
                     .monitorFont(size: 18, weight: .light)
                     .foregroundColor(isAgents ? Color(hex: group.color) : accentColor)
                 HStack(spacing: 4) {
-                    Text(formatHours(perDay))
+                    Text(Self.formatHours(perDay))
                         .monitorFont(size: 10)
                         .foregroundColor(.gray.opacity(0.7))
                     Text("/day")
@@ -85,7 +85,7 @@ public struct WeeklyTimingTile: View {
     /// Fixed content width so the ratio bar and the numbers share an edge.
     private static let contentWidth: CGFloat = 84
 
-    private func formatHours(_ h: Double) -> String {
+    public static func formatHours(_ h: Double) -> String {
         // 8.0 → "8h"; 8.5 → "8.5h"; 0.25 → "15m"
         if h < 1 {
             let mins = Int(round(h * 60))
@@ -97,6 +97,29 @@ public struct WeeklyTimingTile: View {
             return "\(Int(rounded))h"
         }
         return String(format: "%.1fh", rounded)
+    }
+}
+
+/// The week's hours across every project tile, one small line under
+/// them: the sum people were doing in their heads. Not a tile — it's
+/// a footnote to the tiles, and shouldn't compete with them.
+public struct WeeklyTimingTotal: View {
+    let hours: Double
+
+    public init(hours: Double) {
+        self.hours = hours
+    }
+
+    public var body: some View {
+        HStack(spacing: 4) {
+            Text("total")
+                .monitorFont(size: 9)
+                .foregroundColor(.gray.opacity(0.35))
+            Text(WeeklyTimingTile.formatHours(hours))
+                .monitorFont(size: 9)
+                .foregroundColor(.gray.opacity(0.6))
+        }
+        .help("This week's hours across your Timing projects, each hour counted once. Agent hours aren't included.")
     }
 }
 
