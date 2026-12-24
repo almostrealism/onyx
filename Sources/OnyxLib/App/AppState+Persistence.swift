@@ -411,6 +411,10 @@ extension AppState {
             AlertDelivery.shared.requestExternalPermissionIfPossible()
             PageWatchStore.shared.configure(url: pageWatchesURL)
             PageWatchManager.shared.start()
+            // Integrations whose requests may leave from a host
+            // (docs/egress.md): the router needs the hosts before the
+            // first poll.
+            installEgressRelay()
             // Start polling configured GitHub repos for open PRs. The
             // manager guards itself against an empty config and is a
             // no-op under XCTest.

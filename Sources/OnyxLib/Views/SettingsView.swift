@@ -569,7 +569,7 @@ struct SettingsView: View {
         PRLabelOrderSettingsSection()
 
         GitHubSettingsSection()
-        GitLabSettingsSection()
+        GitLabSettingsSection(hosts: appState.hosts)
     }
 
     /// Seed local font-size text from the model. Called on view appear so

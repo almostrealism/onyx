@@ -514,6 +514,8 @@ struct GitLabSettingsSection: View {
         return "Watching " + (parts.isEmpty ? "nothing" : parts.joined(separator: " + "))
     }
 
+    /// This Mac's hosts, any of which GitLab's requests can leave from.
+    let hosts: [HostConfig]
     @ObservedObject private var config = GitLabConfigStore.shared
     @State private var projectsText: String = ""
     @State private var hasInitializedProjects = false
@@ -552,6 +554,11 @@ struct GitLabSettingsSection: View {
             Text("Get token at gitlab.com/-/user_settings/personal_access_tokens")
                 .font(.system(size: 9, design: .monospaced))
                 .foregroundColor(.gray.opacity(0.3))
+
+            EgressRoutePicker(integration: .gitlab, hosts: hosts,
+                              test: { GitLabMergeRequestManager.shared.testConnection(completion: $0) },
+                              onChange: { TodayState.refreshServices() })
+                .padding(.top, 6)
 
             Text("PROJECTS — one per line: group/project, or a group for everything under it")
                 .font(.system(size: 9, weight: .medium, design: .monospaced))
@@ -631,6 +638,72 @@ struct GitLabSettingsSection: View {
                 Text("Watching \(config.parsedPipelines.count) pipeline\(config.parsedPipelines.count == 1 ? "" : "s")")
                     .font(.system(size: 9, design: .monospaced))
                     .foregroundColor(.gray.opacity(0.4))
+            }
+        }
+    }
+}
+
+/// Where an integration's requests leave from: this Mac, or one of its
+/// hosts — for services a network policy only lets in from certain
+/// places (docs/egress.md). Reusable: an integration that can be routed
+/// puts one of these in its settings.
+struct EgressRoutePicker: View {
+    let integration: Integration
+    let hosts: [HostConfig]
+    /// Try the route now; reports a line and whether it worked.
+    let test: (@escaping (String, Bool) -> Void) -> Void
+    let onChange: () -> Void
+    @ObservedObject private var router = EgressRouter.shared
+    @State private var result: (text: String, ok: Bool)?
+    @State private var testing = false
+
+    /// Remote hosts only: a local one is this Mac, which is "This Mac".
+    private var candidates: [HostConfig] { hosts.filter { !$0.isLocal } }
+
+    var body: some View {
+        let route = router.route(for: integration)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Text("SEND REQUESTS FROM")
+                    .font(.system(size: 9, weight: .medium, design: .monospaced))
+                    .foregroundColor(.gray.opacity(0.5))
+                    .tracking(1)
+                Picker("", selection: Binding(
+                    get: { route },
+                    set: { router.setRoute($0, for: integration); result = nil; onChange() })) {
+                    Text("This Mac").tag(EgressRoute.direct)
+                    ForEach(candidates, id: \.id) { host in
+                        Text(host.label + (host.paused ? " (paused)" : "")).tag(EgressRoute.viaHost(host.id))
+                    }
+                    if let id = route.hostID, !candidates.contains(where: { $0.id == id }) {
+                        Text("A removed host").tag(route)
+                    }
+                }
+                .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
+                Button(testing ? "Testing…" : "Test") {
+                    testing = true
+                    result = nil
+                    test { text, ok in
+                        testing = false
+                        result = (text, ok)
+                    }
+                }
+                .controlSize(.small)
+                .disabled(testing)
+            }
+            Text(route == .direct
+                 ? "\(integration.label) is reached from this Mac. If a network policy only lets it in from certain machines, choose one of your hosts: requests are made there with curl, over its SSH connection."
+                 : "Requests are made on the host with curl, over its SSH connection; the token goes in curl's config on stdin, never on a command line. The host must be connected and have curl.")
+                .font(.system(size: 9, design: .monospaced))
+                .foregroundColor(.gray.opacity(0.4))
+                .fixedSize(horizontal: false, vertical: true)
+            if let result {
+                Text(result.text)
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundColor(result.ok ? Color.onyxGreen.opacity(0.8) : Color.onyxRed.opacity(0.8))
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

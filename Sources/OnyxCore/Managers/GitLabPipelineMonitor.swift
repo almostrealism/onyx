@@ -115,7 +115,7 @@ public final class GitLabPipelineMonitor: ObservableObject {
         }
         var req = URLRequest(url: url)
         req.setValue(token, forHTTPHeaderField: "PRIVATE-TOKEN")
-        session.dataTask(with: req) { [weak self] data, response, error in
+        EgressRouter.shared.send(req, for: .gitlab, session: session) { [weak self] data, response, error in
             if let e = error { completion(.failure(e)); return }
             if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
                 completion(.failure(GitLabError.http(http.statusCode))); return
@@ -123,7 +123,7 @@ public final class GitLabPipelineMonitor: ObservableObject {
             let detail = data.flatMap { try? JSONDecoder().decode(Pipeline.self, from: $0) }
             self?.fetchJobs(spec: spec, id: id, token: token, detail: detail,
                             completion: completion)
-        }.resume()
+        }
     }
 
     private func fetchJobs(spec: PipelineSpec, id: Int, token: String,
@@ -139,7 +139,7 @@ public final class GitLabPipelineMonitor: ObservableObject {
         }
         var req = URLRequest(url: url)
         req.setValue(token, forHTTPHeaderField: "PRIVATE-TOKEN")
-        session.dataTask(with: req) { data, _, error in
+        EgressRouter.shared.send(req, for: .gitlab, session: session) { data, _, error in
             if let e = error { completion(.failure(e)); return }
             let jobs = data.flatMap { try? JSONDecoder().decode([Job].self, from: $0) } ?? []
 
@@ -180,7 +180,7 @@ public final class GitLabPipelineMonitor: ObservableObject {
                 lastUpdated: Date()
             )
             completion(.success(status))
-        }.resume()
+        }
     }
 
     /// Map a GitLab pipeline-level status string to our overall enum.

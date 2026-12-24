@@ -354,7 +354,7 @@ public final class PRPipelineMonitor: ObservableObject {
         var req = URLRequest(url: url)
         req.setValue(token, forHTTPHeaderField: "PRIVATE-TOKEN")
 
-        session.dataTask(with: req) { [weak self] data, response, error in
+        EgressRouter.shared.send(req, for: .gitlab, session: session) { [weak self] data, response, error in
             guard let self else { return }
             if let error { completion(.failure(error)); return }
             if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
@@ -387,7 +387,7 @@ public final class PRPipelineMonitor: ObservableObject {
             else { completion(.success([base])); return }
             var jobsReq = URLRequest(url: jobsURL)
             jobsReq.setValue(token, forHTTPHeaderField: "PRIVATE-TOKEN")
-            self.session.dataTask(with: jobsReq) { data, _, _ in
+            EgressRouter.shared.send(jobsReq, for: .gitlab, session: self.session) { data, _, _ in
                 let jobs = data.flatMap { try? JSONDecoder().decode([GitLabJob].self, from: $0) } ?? []
                 completion(.success([PRPipelineRun(
                     id: base.id, prID: base.prID, name: base.name, overall: base.overall,
@@ -395,8 +395,8 @@ public final class PRPipelineMonitor: ObservableObject {
                     updatedAt: base.updatedAt,
                     failedJobs: Self.failedGitLabJobNames(jobs),
                     activeJob: Self.activeGitLabJob(jobs))]))
-            }.resume()
-        }.resume()
+            }
+        }
     }
 
     /// GitLab says `failed` on the job itself. `allow_failure` jobs also

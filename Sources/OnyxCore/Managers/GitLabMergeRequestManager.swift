@@ -170,7 +170,7 @@ public final class GitLabMergeRequestManager: ObservableObject {
         var req = URLRequest(url: url)
         req.setValue(token, forHTTPHeaderField: "PRIVATE-TOKEN")
 
-        session.dataTask(with: req) { data, response, error in
+        EgressRouter.shared.send(req, for: .gitlab, session: session) { data, response, error in
             if let error = error { completion(.failure(error)); return }
             if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
                 // 404 on an ambiguous path means we guessed wrong about
@@ -214,7 +214,35 @@ public final class GitLabMergeRequestManager: ObservableObject {
             } catch {
                 completion(.failure(error))
             }
-        }.resume()
+        }
+    }
+
+    /// Ask GitLab who the token belongs to, along the configured route —
+    /// Settings' "Test" button, which is how a user finds out whether a
+    /// network policy lets this route through. Completes on main with a
+    /// line to show and whether it worked.
+    public func testConnection(completion: @escaping (String, Bool) -> Void) {
+        let token = GitLabConfigStore.shared.token
+        guard !token.isEmpty, let url = URL(string: "\(Self.apiBase)/user") else {
+            completion("Add a token first", false); return
+        }
+        let route = EgressRouter.shared.route(for: .gitlab)
+        var req = URLRequest(url: url)
+        req.setValue(token, forHTTPHeaderField: "PRIVATE-TOKEN")
+        EgressRouter.shared.send(req, for: .gitlab, session: session) { data, response, error in
+            let result: (String, Bool)
+            if let error {
+                result = (error.localizedDescription, false)
+            } else if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+                result = (http.statusCode == 401 ? "GitLab refused the token (401)"
+                          : "GitLab answered \(http.statusCode)", false)
+            } else if let data, let user = try? JSONDecoder().decode(GitLabUser.self, from: data) {
+                result = ("Connected as @\(user.username)" + (route == .direct ? "" : " — through the host"), true)
+            } else {
+                result = ("GitLab's answer wasn't a user", false)
+            }
+            DispatchQueue.main.async { completion(result.0, result.1) }
+        }
     }
 
     /// `GET /user` → username, for the settings readout.
@@ -222,7 +250,7 @@ public final class GitLabMergeRequestManager: ObservableObject {
         guard let url = URL(string: "\(Self.apiBase)/user") else { return }
         var req = URLRequest(url: url)
         req.setValue(token, forHTTPHeaderField: "PRIVATE-TOKEN")
-        session.dataTask(with: req) { data, _, _ in
+        EgressRouter.shared.send(req, for: .gitlab, session: session) { data, _, _ in
             guard let data = data,
                   let user = try? JSONDecoder().decode(GitLabUser.self, from: data),
                   !user.username.isEmpty else { return }
@@ -231,7 +259,7 @@ public final class GitLabMergeRequestManager: ObservableObject {
                     GitLabConfigStore.shared.username = user.username
                 }
             }
-        }.resume()
+        }
     }
 
     enum GitLabError: LocalizedError {
